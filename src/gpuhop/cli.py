@@ -144,7 +144,75 @@ def cmd_profiles(a):
         print(f"{paint(1, n):<22} {p['description']}")
         print(f"   {_('needs', 'demande')}: GPU {r['gpu_ram_gb']} GB, RAM {r['cpu_ram_gb'] or '-'} GB, {_('disk', 'disque')} {r['disk_gb']} GB · "
               f"{_('download', 'téléchargement')} {p['size_gb']} GB · {_('context', 'contexte')} {p['server']['context']}")
-    print(_("\nYour own profiles: put a .toml file in ", "\nTes propres profils : dépose un fichier .toml dans ") + str(config.config_dir() / "profiles") + "  (docs/PROFILES.md)")
+    print(_("\nYour own: gpuhop profile new my-model --from code   (then edit the file; see docs/CUSTOMIZE.md)",
+            "\nLe tien : gpuhop profile new mon-modele --from code   (puis modifie le fichier ; voir docs/CUSTOMIZE.fr.md)"))
+
+
+CONFIG_HELP = {
+    "language": ("auto | en | fr", "language of the messages", "langue des messages"),
+    "currency": ("USD | EUR", "currency of the price cap (EUR converted with the ECB rate)", "devise du plafond de prix (EUR converti au taux de la BCE)"),
+    "max_price_per_hour": ("number", "HARD price cap per hour, all-in (GPU + disk)", "plafond de prix horaire STRICT, tout compris (GPU + disque)"),
+    "max_session_hours": ("number", "a machine is destroyed after this many hours, whatever happens", "une machine est détruite après ce nombre d'heures, quoi qu'il arrive"),
+    "idle_minutes": ("number", "minutes without use before the machine is destroyed", "minutes sans usage avant destruction de la machine"),
+    "local_port": ("number", "port where the model appears on this computer (127.0.0.1 only)", "port où le modèle apparaît sur cet ordinateur (127.0.0.1 seulement)"),
+    "llama_cpp_tag": ("text", "llama.cpp release installed on the rented machine", "version de llama.cpp installée sur la machine louée"),
+}
+
+
+def cmd_config(a):
+    cfg = _cfg()
+    if a.key is None:
+        print(_(f"Settings ({config.config_file()}):\n", f"Réglages ({config.config_file()}) :\n"))
+        for k in config.DEFAULTS:
+            print(f"  {paint(1, k):<30} = {cfg[k]!s:<10} {_(CONFIG_HELP[k][1], CONFIG_HELP[k][2])}")
+        print(_("\nChange one:  gpuhop config idle_minutes 30        (the machine's characteristics are in the profiles: gpuhop profile new)",
+                "\nEn changer un :  gpuhop config idle_minutes 30        (les caractéristiques de la machine sont dans les profils : gpuhop profile new)"))
+        return 0
+    if a.key not in config.DEFAULTS:
+        raise GpuhopError(_(f"Unknown setting '{a.key}'. Known: ", f"Réglage inconnu « {a.key} ». Connus : ") + ", ".join(config.DEFAULTS))
+    if a.value is None:
+        print(cfg[a.key])
+        return 0
+    old = config.DEFAULTS[a.key]
+    try:
+        val = type(old)(a.value.replace(",", ".")) if not isinstance(old, str) else a.value
+    except ValueError:
+        raise GpuhopError(_(f"'{a.value}' is not valid for {a.key} (expected: {CONFIG_HELP[a.key][0]}).", f"« {a.value} » n'est pas valide pour {a.key} (attendu : {CONFIG_HELP[a.key][0]})."))
+    if isinstance(old, (int, float)) and val <= 0:
+        raise GpuhopError(_("The value must be positive.", "La valeur doit être positive."))
+    if a.key == "currency":
+        val = val.upper()
+        if val not in ("USD", "EUR"):
+            raise GpuhopError(_("Currency must be USD or EUR.", "La devise doit être USD ou EUR."))
+    if a.key == "language" and val not in ("auto", "en", "fr"):
+        raise GpuhopError(_("Language must be auto, en or fr.", "La langue doit être auto, en ou fr."))
+    if isinstance(old, int) and not isinstance(old, bool):
+        val = int(val)
+    cfg[a.key] = val
+    config.save(cfg)
+    ok(f"{a.key} = {val}")
+    return 0
+
+
+def cmd_profile_new(a):
+    src = profiles.get(a.source)
+    dest_dir = config.config_dir() / "profiles"
+    dest = dest_dir / f"{a.name}.toml"
+    if not all(c.isalnum() or c in "-_" for c in a.name):
+        raise GpuhopError(_("The name may only contain letters, digits, - and _.", "Le nom ne peut contenir que des lettres, chiffres, - et _."))
+    if dest.exists():
+        raise GpuhopError(_(f"{dest} already exists: edit it, or pick another name.", f"{dest} existe déjà : modifie-le, ou choisis un autre nom."))
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    text = profiles.source_text(a.source)
+    header = ("# Your profile, copied from '%s'. Edit the values below; docs/CUSTOMIZE.md explains each one.\n"
+              "# What you most likely want to change:\n"
+              "#   [model]        the model files (url + sha256 + size_gb, pinned to a commit) and `main`\n"
+              "#   [requirements] the machine: gpu_ram_gb, cpu_ram_gb, disk_gb, cores, inet_mbps, gpus = [...]\n"
+              "#   [server]       context, extra llama-server `args`\n\n") % a.source
+    dest.write_text(header + text)
+    ok(_(f"Created {dest}", f"Créé : {dest}"))
+    print(_(f"Edit it, then try it: gpuhop estimate {a.name}   and   gpuhop up {a.name}", f"Modifie-le, puis essaie : gpuhop estimate {a.name}   et   gpuhop up {a.name}"))
+    return 0
 
 
 def _est_line(vast, cfg, name):
@@ -289,6 +357,9 @@ def build_parser():
     p.add_argument("--max-price", type=float); p.add_argument("--currency"); p.add_argument("--lang"); p.set_defaults(fn=cmd_init)
     sub.add_parser("doctor", help="check that everything is in place").set_defaults(fn=cmd_doctor)
     sub.add_parser("profiles", help="list the profiles").set_defaults(fn=cmd_profiles)
+    p = sub.add_parser("config", help="show or change a setting (price cap, idle time, port…)"); p.add_argument("key", nargs="?"); p.add_argument("value", nargs="?"); p.set_defaults(fn=cmd_config)
+    p = sub.add_parser("profile", help="create your own profile").add_subparsers(dest="sub", required=True).add_parser("new", help="copy a profile to customise it")
+    p.add_argument("name"); p.add_argument("--from", dest="source", default="code", help="profile to start from (default: code)"); p.set_defaults(fn=cmd_profile_new)
     p = sub.add_parser("estimate", help="price and wait for each profile, right now (rents nothing)"); p.add_argument("profile", nargs="?"); p.set_defaults(fn=cmd_estimate)
     p = sub.add_parser("up", help="rent a machine and load a model")
     p.add_argument("profile", nargs="?"); p.add_argument("-y", "--yes", action="store_true"); p.add_argument("--max-price", type=float)

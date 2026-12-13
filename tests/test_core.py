@@ -421,6 +421,46 @@ class ForeignInstances(unittest.TestCase):
         self.assertNotIn(99, v.destroyed)
 
 
+class Customize(unittest.TestCase):
+    """`gpuhop config` and `gpuhop profile new`: personal settings without editing files by hand."""
+
+    def run_cli(self, *args):
+        from gpuhop import cli
+        try:
+            cli.main(list(args))
+        except SystemExit as e:
+            return e.code or 0
+        return 0
+
+    def test_config_set_and_validation(self):
+        helpers.temp_home()
+        if True:
+            self.assertEqual(self.run_cli("config", "idle_minutes", "30"), 0)
+            self.assertEqual(config.load()["idle_minutes"], 30)
+            self.run_cli("config", "max_price_per_hour", "0,5")
+            self.assertEqual(config.load()["max_price_per_hour"], 0.5)
+            self.run_cli("config", "currency", "eur")
+            self.assertEqual(config.load()["currency"], "EUR")
+            for bad in (("idle_minutes", "abc"), ("idle_minutes", "-5"), ("nope", "1"), ("currency", "GBP"), ("language", "xx")):
+                self.assertNotEqual(self.run_cli("config", *bad), 0, bad)
+            self.assertEqual(config.load()["idle_minutes"], 30)
+
+    def test_profile_new_creates_a_loadable_copy_and_never_overwrites(self):
+        helpers.temp_home()
+        if True:
+            self.assertEqual(self.run_cli("profile", "new", "mine", "--from", "code"), 0)
+            f = config.config_dir() / "profiles" / "mine.toml"
+            self.assertTrue(f.exists())
+            self.assertIn("mine", profiles.load_all())
+            import re
+            f.write_text(re.sub(r"gpu_ram_gb\s*=\s*\d+", "gpu_ram_gb = 16", f.read_text()))
+            self.assertEqual(profiles.get("mine")["requirements"]["gpu_ram_gb"], 16)
+            self.assertNotEqual(self.run_cli("profile", "new", "mine"), 0)
+            self.assertEqual(profiles.get("mine")["requirements"]["gpu_ram_gb"], 16)   # not overwritten
+            for bad in ("bad name", "../x", "a/b"):
+                self.assertNotEqual(self.run_cli("profile", "new", bad), 0, bad)
+
+
 class Cli(unittest.TestCase):
     def test_max_price_cannot_exceed_the_configured_cap(self):
         from gpuhop import cli

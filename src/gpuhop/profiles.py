@@ -83,3 +83,12 @@ def get(name):
         raise GpuhopError(_(f"Unknown profile '{name}'. Available: {', '.join(sorted(allp)) or 'none'}",
                             f"Profil inconnu « {name} ». Disponibles : {', '.join(sorted(allp)) or 'aucun'}"))
     return allp[name]
+
+
+def source_text(name):
+    """The raw TOML text of a profile (yours first, then the shipped one)."""
+    for d in reversed(_dirs()):
+        f = d / f"{name}.toml"
+        if f.exists():
+            return f.read_text()
+    raise GpuhopError(_(f"No profile named '{name}' (see `gpuhop profiles`).", f"Aucun profil nommé « {name} » (voir `gpuhop profiles`)."))
