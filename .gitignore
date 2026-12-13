@@ -1,0 +1,12 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv/
+*.pyc
+# never commit local state or keys
+api_key
+id_ed25519*
+*.pem
+.env
+*.log

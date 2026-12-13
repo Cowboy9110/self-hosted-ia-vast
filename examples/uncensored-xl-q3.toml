@@ -1,0 +1,30 @@
+# EXAMPLE — MiniMax-M2.7 abliterated (Q3_K_M, 109 GB) split between GPU and RAM. NON-COMMERCIAL licence of the base model.
+# Needs a machine with lots of RAM: few offers qualify under a low price cap. Copy to ~/.config/gpuhop/profiles/ to use it.
+description = "MiniMax-M2.7 abliterated Q3_K_M (community), GPU + RAM, 128k context — slow but strong"
+
+[model]
+main = "MiniMax-M2.7-abliterated-Q3_K_M.gguf-00001-of-00003.gguf"
+alias = "gpuhop"
+files = [
+  { url = "https://huggingface.co/Youssofal/MiniMax-M2.7-Abliterated-Heretic-GGUF/resolve/0d6ea570689716128e83ab2a675bd453fae40fb9/MiniMax-M2.7-abliterated-Q3_K_M/MiniMax-M2.7-abliterated-Q3_K_M.gguf-00001-of-00003.gguf", sha256 = "c5464ff72ee9d5fa2e2bf8fdc20fa3a3c3fc7624195771c40b51c01a76bd2531", size_gb = 44.82 },
+  { url = "https://huggingface.co/Youssofal/MiniMax-M2.7-Abliterated-Heretic-GGUF/resolve/0d6ea570689716128e83ab2a675bd453fae40fb9/MiniMax-M2.7-abliterated-Q3_K_M/MiniMax-M2.7-abliterated-Q3_K_M.gguf-00002-of-00003.gguf", sha256 = "e093470d39ce4081b19fa51dc1f44e1eb4c93278d0c25f86540b130411c18c24", size_gb = 44.77 },
+  { url = "https://huggingface.co/Youssofal/MiniMax-M2.7-Abliterated-Heretic-GGUF/resolve/0d6ea570689716128e83ab2a675bd453fae40fb9/MiniMax-M2.7-abliterated-Q3_K_M/MiniMax-M2.7-abliterated-Q3_K_M.gguf-00003-of-00003.gguf", sha256 = "846566b491f74f415018d25d49331254444f4d27953d10d14c756b3d9d92cb1b", size_gb = 19.69 },
+]
+
+[requirements]
+gpu_ram_gb = 46
+cpu_ram_gb = 128
+disk_gb = 125
+cores = 16
+pcie = 20
+inet_mbps = 800
+cuda = "12.8"
+max_wait_min = 20
+server_cpu = true
+
+[server]
+context = 131072
+fit = true
+tool_test = "warn"
+ram_bandwidth_gbs = 60
+args = ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]

@@ -1,0 +1,454 @@
+import json
+import os
+import stat
+import subprocess
+import sys
+import time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+sys.path.insert(0, os.path.dirname(__file__))
+import helpers
+from helpers import FakeRemote, FakeVast
+
+HOME = helpers.temp_home()
+from gpuhop import bootgen, chooser, config, guard, machine, profiles, session, state, tunnel, util  # noqa: E402
+from gpuhop.util import GpuhopError  # noqa: E402
+
+CFG = dict(config.DEFAULTS, max_price_per_hour=0.80)
+
+
+class Profiles(unittest.TestCase):
+    def test_shipped_profiles_load(self):
+        allp = profiles.load_all()
+        self.assertTrue({"code", "chat", "big"} <= set(allp))
+        for p in allp.values():
+            self.assertGreater(p["size_gb"], 1)
+            for f in p["model"]["files"]:
+                self.assertTrue(f["url"].startswith("https://huggingface.co/"))
+                self.assertRegex(f["sha256"], r"^[0-9a-f]{64}$")
+                self.assertRegex(f["url"], r"/resolve/[0-9a-f]{40}/")   # pinned to a commit, never a moving branch
+
+    def test_examples_load_when_copied(self):
+        d = config.config_dir() / "profiles"
+        d.mkdir(exist_ok=True)
+        for f in (os.path.join(os.path.dirname(__file__), "..", "examples")):
+            pass
+        ex = os.path.join(os.path.dirname(__file__), "..", "examples")
+        for n in os.listdir(ex):
+            (d / n).write_text(open(os.path.join(ex, n)).read())
+        allp = profiles.load_all()
+        self.assertEqual(allp["uncensored-xl"]["fallback"], "uncensored-xl-q3")
+        self.assertTrue(allp["uncensored-xl"]["gate_download"])      # 138 GB: never download before the machine is verified
+        self.assertFalse(allp["code"]["gate_download"])
+        for n in os.listdir(ex):
+            (d / n).unlink()
+
+    def test_bad_profiles_are_rejected_with_a_clear_message(self):
+        d = config.config_dir() / "profiles"
+        d.mkdir(exist_ok=True)
+        base = open(os.path.join(os.path.dirname(profiles.__file__), "profiles", "code.toml")).read()
+        for bad, why in ((base.replace("https://", "http://"), "https"), (base.replace('sha256 = "', 'sha256 = "00'), "sha256")):
+            (d / "broken.toml").write_text(bad)
+            with self.assertRaises(GpuhopError) as cm:
+                profiles.load_all()
+            self.assertIn(why, str(cm.exception))
+        (d / "broken.toml").unlink()
+
+
+class Chooser(unittest.TestCase):
+    def setUp(self):
+        self.p = profiles.get("code")
+
+    def test_picks_within_cap_and_wait(self):
+        c, n = chooser.choose(FakeVast(), self.p, 0.80)
+        self.assertIsNotNone(c)
+        self.assertLessEqual(c["price"], 0.80)
+        self.assertLessEqual(c["wait_min"], self.p["requirements"]["max_wait_min"])
+
+    def test_lower_cap_never_exceeded(self):
+        o = helpers.offers()
+        cheapest = min(x["dph_total"] for x in o)
+        c, n = chooser.choose(FakeVast(), self.p, cheapest - 0.001)
+        self.assertIsNone(c)
+
+    def test_excluded_machine_is_skipped(self):
+        v = FakeVast()
+        c1, _n = chooser.choose(v, self.p, 0.80)
+        c2, _n = chooser.choose(v, self.p, 0.80, exclude=[c1["machine"]])
+        self.assertNotEqual(c1["machine"], c2["machine"])
+
+    def test_query_contains_the_guarantees(self):
+        v = FakeVast()
+        chooser.choose(v, self.p, 0.5)
+        q = v.queries[0]
+        for must in ("verified=true", "reliability>0.98", "dph_total<=0.5", "gpu_ram>=24", "disk_space>=32", "cpu_ram>=32", "rentable=true"):
+            self.assertIn(must, q)
+
+    def test_slow_download_is_penalised_by_the_wait_limit(self):
+        o = helpers.offers()
+        for x in o:
+            x["inet_down"] = 60   # 60 Mbit/s: 19 GB would take > 50 min
+        c, n = chooser.choose(FakeVast(o), self.p, 0.80)
+        self.assertIsNone(c)
+
+
+class Machine(unittest.TestCase):
+    def test_conforming(self):
+        ok, crit = machine.evaluate(profiles.get("code"), helpers.GOOD_PROBE)
+        self.assertTrue(ok, crit)
+
+    def test_container_ram_limit_is_what_counts(self):
+        probe = helpers.GOOD_PROBE.replace("cgroup_ram=max", "cgroup_ram=8000000000")   # host has 270 GB, container 8
+        ok, crit = machine.evaluate(profiles.get("code"), probe)
+        self.assertFalse(ok)
+        self.assertFalse([c for c in crit if c["criterion"] == "RAM"][0]["ok"])
+
+    def test_vram_already_used_fails(self):
+        ok, _c = machine.evaluate(profiles.get("code"), helpers.GOOD_PROBE.replace("vram_used_mib=3", "vram_used_mib=20000"))
+        self.assertFalse(ok)
+
+    def test_not_enough_disk_fails(self):
+        ok, _c = machine.evaluate(profiles.get("code"), helpers.GOOD_PROBE.replace("disk_free=900000000000", "disk_free=10000000000"))
+        self.assertFalse(ok)
+
+    def test_ram_bandwidth_and_pcie_checked_for_big_profiles(self):
+        p = profiles.get("big")
+        ok, _c = machine.evaluate(p, helpers.GOOD_PROBE)
+        self.assertTrue(ok, _c)
+        ok, _c = machine.evaluate(p, helpers.GOOD_PROBE.replace("membw_mib_s=150000", "membw_mib_s=9000"))
+        self.assertFalse(ok)
+        ok, _c = machine.evaluate(p, helpers.GOOD_PROBE.replace("pcie_gen_max=4", "pcie_gen_max=3"))
+        self.assertFalse(ok)
+
+    def test_hostile_output_is_ignored_not_executed(self):
+        evil = helpers.GOOD_PROBE + "$(touch /tmp/gpuhop-pwned)\nnproc=$(id)\n`id`\nvram_total_mib=999999;rm -rf /\n"
+        ok, crit = machine.evaluate(profiles.get("code"), evil)
+        self.assertTrue(ok)   # the garbage lines did not override anything
+        self.assertFalse(os.path.exists("/tmp/gpuhop-pwned"))
+        self.assertEqual(util.parse_probe("nproc=$(id)\nx=1;y"), {})
+
+
+class Boot(unittest.TestCase):
+    def test_boot_script_is_valid_bash_and_checksummed(self):
+        for name in ("code", "chat", "big"):
+            p = profiles.get(name)
+            s = bootgen.boot_script(p, CFG)
+            r = subprocess.run(["bash", "-n"], input=s, text=True, capture_output=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            for f in p["model"]["files"]:
+                self.assertIn("checksum=sha-256=" + f["sha256"], s)
+            self.assertEqual("GO" in s, p["gate_download"])
+            self.assertNotIn("api_key", s.lower())   # nothing secret ever goes to the rented machine
+
+    def test_server_command_quotes_user_arguments(self):
+        p = profiles.get("code")
+        p = dict(p, server=dict(p["server"], args=["--x", "a b; touch /tmp/gpuhop-pwned2"]))
+        cmd = bootgen.server_command(p, 8)
+        self.assertIn("'a b; touch /tmp/gpuhop-pwned2'", cmd)
+        self.assertIn("--jinja", cmd)
+        self.assertIn("--host 127.0.0.1", cmd)   # never listens on a public interface
+
+    def test_access_log_never_records_bodies_or_queries(self):
+        self.assertIn("$request_method $uri", bootgen.NGINX_CONF)
+        for forbidden in ("$request_body", "$args", "$query_string", "$request "):
+            self.assertNotIn(forbidden, bootgen.NGINX_CONF)
+        self.assertIn("listen 127.0.0.1", bootgen.NGINX_CONF)
+
+
+class Config(unittest.TestCase):
+    def test_api_key_file_is_created_600_and_refused_if_loosened(self):
+        os.environ.pop("VAST_API_KEY", None)
+        config.write_api_key("secret-value")
+        f = config.key_file()
+        self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
+        self.assertEqual(config.read_api_key(), "secret-value")
+        os.chmod(f, 0o644)
+        with self.assertRaises(GpuhopError):
+            config.read_api_key()
+        f.unlink()
+
+    def test_price_cap_is_rounded_down(self):
+        self.assertEqual(config.price_cap_usd(dict(CFG, max_price_per_hour=0.7999, currency="USD")), 0.799)
+        with mock.patch.object(config, "usd_per_eur", return_value=1.082):
+            self.assertEqual(config.price_cap_usd(dict(CFG, max_price_per_hour=0.70, currency="EUR")), 0.757)
+
+    def test_vast_environment_is_scrubbed_of_ai_agent_markers(self):
+        from gpuhop import vast
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "1", "AI_AGENT": "x", "VAST_API_KEY": "k"}):
+            env = vast._scrubbed_env()
+        self.assertNotIn("CLAUDECODE", env)
+        self.assertNotIn("AI_AGENT", env)
+        self.assertEqual(env["VAST_API_KEY"], "k")
+
+
+class Up(unittest.TestCase):
+    def setUp(self):
+        FakeRemote.instances = []
+        FakeRemote.probe = helpers.GOOD_PROBE
+        for n in ("session.json", "ready_at", "stop-requested", "busy.pid"):
+            (config.state_dir() / n).unlink(missing_ok=True)
+        self.patches = [mock.patch.object(session.tunnel, "start"), mock.patch.object(session.tunnel, "stop"),
+                        mock.patch.object(session, "_tool_test"), mock.patch.object(session, "_start_watcher")]
+        self.m = [p.start() for p in self.patches]
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def up(self, vast, name="code", **kw):
+        return session.up(CFG, name, yes=True, vast=vast, remote_cls=FakeRemote, sleep=lambda s: None, **kw)
+
+    def test_happy_path(self):
+        v = FakeVast()
+        r = self.up(v)
+        self.assertEqual(len(v.created), 1)
+        self.assertEqual(v.destroyed, [])
+        self.assertTrue(state.session()["ready"])
+        self.m[0].assert_called_once()          # tunnel opened
+        self.assertGreater(state.ready_at(), 0)
+        b64 = v.created[0]["env"].split("GPUHOP_BOOT=")[1]
+        self.assertNotIn("KEY", b64)            # only the boot script goes to the machine
+        self.assertEqual(v.created[0]["label"], "gpuhop-code")
+
+    def test_refuses_when_an_instance_already_runs(self):
+        v = FakeVast()
+        v.live.append(dict(id=1, actual_status="running", label="gpuhop-code"))
+        with self.assertRaises(GpuhopError):
+            self.up(v)
+        self.assertEqual(v.created, [])
+
+    def test_non_conforming_machine_is_destroyed_and_next_one_tried(self):
+        v = FakeVast()
+        calls = {"n": 0}
+        real = machine.evaluate
+
+        def flaky(p, probe):
+            calls["n"] += 1
+            return real(p, probe.replace("vram_used_mib=3", "vram_used_mib=22000") if calls["n"] == 1 else probe)
+        with mock.patch.object(machine, "evaluate", flaky):
+            self.up(v)
+        self.assertEqual(len(v.created), 2)
+        self.assertEqual(len(v.destroyed), 1)       # the first one was destroyed immediately
+        self.assertEqual(v.created[0]["offer"] != v.created[1]["offer"], True)
+        log = (config.state_dir() / "machines.log").read_text().splitlines()
+        self.assertFalse(json.loads(log[-2])["accepted"])
+        self.assertTrue(json.loads(log[-1])["accepted"])
+
+    def test_gives_up_after_two_machines_and_leaves_nothing_running(self):
+        v = FakeVast()
+        FakeRemote.probe = helpers.GOOD_PROBE.replace("vram_used_mib=3", "vram_used_mib=22000")
+        with self.assertRaises(GpuhopError):
+            self.up(v)
+        self.assertEqual(len(v.created), 2)
+        self.assertEqual(v.live, [])
+
+    def test_ctrl_c_destroys_the_instance(self):
+        v = FakeVast()
+        with mock.patch.object(session, "_wait_ssh", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.up(v)
+        self.assertEqual(v.live, [])
+        self.assertEqual(len(v.destroyed), 1)
+
+    def test_unexpected_error_after_creation_destroys_the_instance(self):
+        v = FakeVast()
+        with mock.patch.object(session, "_start_engine", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.up(v)
+        self.assertEqual(v.live, [])
+
+    def test_creation_refused_by_vast_moves_to_next_machine(self):
+        v = FakeVast(create_ok=False)
+        with self.assertRaises(GpuhopError):
+            self.up(v)
+        self.assertEqual(v.live, [])
+
+    def test_big_profile_waits_for_the_green_light(self):
+        v = FakeVast(offers_list=[dict(o, cpu_ram=300000, cpu_name="AMD EPYC 9654", pcie_bw=25, cpu_cores_effective=48, inet_down=8000) for o in helpers.offers()])
+        self.up(v, "big")
+        cmds = FakeRemote.instances[0].commands
+        self.assertIn("touch /workspace/dl/GO", cmds)
+        self.assertLess(cmds.index("touch /workspace/dl/GO"), [i for i, c in enumerate(cmds) if c.startswith("du -sc")][0])
+
+    def test_slow_machine_is_replaced_once(self):
+        v = FakeVast()
+        FakeRemote.dl_polls = 100
+        real_time = time.time
+        clock = {"t": real_time()}
+
+        def fake_time():
+            clock["t"] += 20          # every poll "takes" 20 s
+            return clock["t"]
+        # each poll adds 6 GB per poll but also 3 s*20: the measured speed is ~0.3 GB/s -> not slow; make it slow:
+        with mock.patch.object(session.time, "time", fake_time):
+            with mock.patch.object(FakeRemote, "run", autospec=True) as run:
+                def r(self, command, *, stdin=None, timeout=60):
+                    if command.startswith("du -sc"):
+                        self.polls += 1
+                        return 0, str(200_000_000 + self.polls * 1_000_000), ""   # 50 KB/s: hopeless
+                    if "test -f" in command:
+                        return 1, "", ""
+                    return 0, "", ""
+                run.side_effect = r
+                with self.assertRaises(GpuhopError):
+                    self.up(v)
+        self.assertEqual(v.live, [])
+        self.assertEqual(len(v.created), 2)   # the slow one was replaced once, then the second try also gave up
+
+
+class Guard(unittest.TestCase):
+    def setUp(self):
+        for n in ("session.json", "ready_at", "guard-failures", "busy.pid", "guard.log"):
+            (config.state_dir() / n).unlink(missing_ok=True)
+        self.now = 1_000_000_000
+        self.v = FakeVast()
+        self.v.live = [dict(id=7, actual_status="running", start_date=self.now - 3 * 3600, label="gpuhop-code")]
+        state.save_session(instance=7, profile="code", ip="203.0.113.7", port=40022, ready=True)
+        (config.state_dir() / "ready_at").write_text(str(self.now - 3 * 3600))
+        self.tp = mock.patch.object(guard.tunnel, "stop")
+        self.tp.start()
+
+    def tearDown(self):
+        self.tp.stop()
+
+    def check(self, probe, **kw):
+        FakeRemote.idle_probe = probe
+        return guard.check(dict(CFG, **kw), self.v, FakeRemote, now=self.now)
+
+    def test_recent_activity_keeps_the_machine(self):
+        r = self.check(f"0 {self.now - 5 * 60}")
+        self.assertTrue(r.startswith("idle 5/15"), r)
+        self.assertEqual(self.v.destroyed, [])
+
+    def test_fifteen_idle_minutes_destroys(self):
+        r = self.check(f"0 {self.now - 16 * 60}")
+        self.assertTrue(r.startswith("destroyed"), r)
+        self.assertEqual(self.v.destroyed, [7])
+
+    def test_gpu_busy_is_never_cut_even_after_a_long_silence(self):
+        r = self.check(f"1 {self.now - 5 * 3600}")
+        self.assertEqual(r, "working")
+        self.assertEqual(self.v.destroyed, [])
+
+    def test_idle_threshold_is_configurable(self):
+        r = self.check(f"0 {self.now - 6 * 60}", idle_minutes=5)
+        self.assertTrue(r.startswith("destroyed"), r)
+
+    def test_never_used_falls_back_on_ready_time(self):
+        r = self.check("0 0")           # ready 3 h ago, never used
+        self.assertTrue(r.startswith("destroyed"), r)
+
+    def test_session_hard_limit_destroys_even_when_busy_or_used(self):
+        self.v.live[0]["start_date"] = self.now - 13 * 3600
+        r = self.check(f"1 {self.now}", max_session_hours=12)
+        self.assertTrue(r.startswith("destroyed"), r)
+
+    def test_silent_machine_is_destroyed_after_five_probes(self):
+        res = [self.check("garbage") for _i in range(5)]
+        self.assertEqual(res[:4], ["silent-probe 1/5", "silent-probe 2/5", "silent-probe 3/5", "silent-probe 4/5"])
+        self.assertTrue(res[4].startswith("destroyed"))
+
+    def test_nothing_is_touched_while_up_is_running(self):
+        state.busy(True)
+        try:
+            self.assertEqual(self.check(f"0 {self.now - 999 * 60}"), "busy")
+        finally:
+            state.busy(False)
+        self.assertEqual(self.v.destroyed, [])
+
+    def test_stopped_instance_is_destroyed_after_20_minutes(self):
+        self.v.live[0]["actual_status"] = "exited"
+        r = self.check("0 0")
+        self.assertTrue(r.startswith("destroyed"), r)
+
+    def test_dry_run_destroys_nothing(self):
+        FakeRemote.idle_probe = f"0 {self.now - 60 * 60}"
+        r = guard.check(CFG, self.v, FakeRemote, dry_run=True, now=self.now)
+        self.assertTrue(r.startswith("would-destroy"), r)
+        self.assertEqual(self.v.destroyed, [])
+
+    def test_no_instance_closes_the_tunnel(self):
+        self.v.live = []
+        self.assertEqual(self.check("0 0"), "none")
+
+
+class Down(unittest.TestCase):
+    def test_down_destroys_everything_and_reports(self):
+        v = FakeVast()
+        v.live = [dict(id=1, gpu_name="A", dph_total=0.3, label="gpuhop-code"), dict(id=2, gpu_name="B", dph_total=0.4, label="gpuhop-chat")]
+        with mock.patch.object(session.tunnel, "stop"):
+            rc = session.down(v, yes=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(sorted(v.destroyed), [1, 2])
+        self.assertTrue(state.stop_flag())     # tells a start in progress to stop
+        state.stop_flag(False)
+
+
+class ForeignInstances(unittest.TestCase):
+    """Other instances of the Vast.ai account (not created by gpuhop) must never be touched."""
+
+    def setUp(self):
+        for n in ("session.json", "ready_at", "stop-requested", "busy.pid"):
+            (config.state_dir() / n).unlink(missing_ok=True)
+
+    def test_guard_ignores_foreign_instances_even_old_and_idle(self):
+        v = FakeVast()
+        v.live = [dict(id=99, actual_status="running", start_date=0, label="my-training-run")]
+        with mock.patch.object(guard.tunnel, "stop"):
+            self.assertEqual(guard.check(CFG, v, FakeRemote, now=10**9), "none")
+        self.assertEqual(v.destroyed, [])
+
+    def test_down_leaves_foreign_instances_unless_asked(self):
+        v = FakeVast()
+        v.live = [dict(id=99, gpu_name="Z", dph_total=1, label="my-training-run"), dict(id=1, gpu_name="A", dph_total=0.3, label="gpuhop-code")]
+        with mock.patch.object(session.tunnel, "stop"):
+            session.down(v, yes=True)
+        self.assertEqual(v.destroyed, [1])
+        with mock.patch.object(session.tunnel, "stop"):
+            session.down(v, yes=True, everything=True)
+        self.assertEqual(sorted(v.destroyed), [1, 99])
+        state.stop_flag(False)
+
+    def test_up_is_not_blocked_by_a_foreign_instance(self):
+        v = FakeVast()
+        v.live = [dict(id=99, actual_status="running", label="other")]
+        with mock.patch.object(session.tunnel, "start"), mock.patch.object(session.tunnel, "stop"), \
+                mock.patch.object(session, "_tool_test"), mock.patch.object(session, "_start_watcher"):
+            session.up(CFG, "code", yes=True, vast=v, remote_cls=FakeRemote, sleep=lambda s: None)
+        self.assertEqual(len(v.created), 1)
+        self.assertNotIn(99, v.destroyed)
+
+
+class Cli(unittest.TestCase):
+    def test_max_price_cannot_exceed_the_configured_cap(self):
+        from gpuhop import cli
+        config.save(dict(config.DEFAULTS, max_price_per_hour=0.5))
+        with self.assertRaises(SystemExit) as cm:
+            cli.main(["up", "code", "--max-price", "2", "-y"])
+        self.assertEqual(cm.exception.code, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class SshOptions(unittest.TestCase):
+    """`ssh -G` parses the options without connecting: a typo in an option would fail here, not on a paid machine."""
+
+    def test_remote_and_tunnel_options_are_valid(self):
+        from gpuhop import remote
+        r = remote.Remote("203.0.113.7", 40022)
+        argv = r.base()
+        out = subprocess.run(["ssh", "-G", *argv[2:-1], argv[-1]], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("stricthostkeychecking accept-new", out.stdout)
+        self.assertIn("identitiesonly yes", out.stdout)
+        for must in ("batchmode yes", "forwardagent no", "passwordauthentication no", "identitiesonly yes"):
+            self.assertIn(must, out.stdout)
+        out = subprocess.run(["ssh", "-G", *tunnel._opts(40022), "-S", "/tmp/x.sock", "-L", "127.0.0.1:8321:127.0.0.1:21434", "root@203.0.113.7"],
+                             capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("exitonforwardfailure yes", out.stdout)
+        self.assertIn("localforward [127.0.0.1]:8321 [127.0.0.1]:21434", out.stdout)

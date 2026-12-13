@@ -1,0 +1,32 @@
+# EXAMPLE — MiniMax-M2.7 abliterated (Q4_K_M, 138 GB) split between GPU and RAM. NON-COMMERCIAL licence of the base model.
+# Needs a machine with lots of RAM: few offers qualify under a low price cap. Copy to ~/.config/gpuhop/profiles/ to use it.
+description = "MiniMax-M2.7 abliterated Q4_K_M (community), GPU + RAM, 128k context — slow but strong"
+fallback = "uncensored-xl-q3"
+
+[model]
+main = "MiniMax-M2.7-abliterated-Q4_K_M.gguf-00001-of-00004.gguf"
+alias = "gpuhop"
+files = [
+  { url = "https://huggingface.co/Youssofal/MiniMax-M2.7-Abliterated-Heretic-GGUF/resolve/0d6ea570689716128e83ab2a675bd453fae40fb9/MiniMax-M2.7-abliterated-Q4_K_M/MiniMax-M2.7-abliterated-Q4_K_M.gguf-00001-of-00004.gguf", sha256 = "1292356a8682eb9b98264a993a94e44c20324b26f8538eef86b9ec24f1080e25", size_gb = 44.94 },
+  { url = "https://huggingface.co/Youssofal/MiniMax-M2.7-Abliterated-Heretic-GGUF/resolve/0d6ea570689716128e83ab2a675bd453fae40fb9/MiniMax-M2.7-abliterated-Q4_K_M/MiniMax-M2.7-abliterated-Q4_K_M.gguf-00002-of-00004.gguf", sha256 = "ab63426ec23e05f6ac10050fe2df9efd7b5f0180e9a1cee2ebb27c2b1c0237e1", size_gb = 44.9 },
+  { url = "https://huggingface.co/Youssofal/MiniMax-M2.7-Abliterated-Heretic-GGUF/resolve/0d6ea570689716128e83ab2a675bd453fae40fb9/MiniMax-M2.7-abliterated-Q4_K_M/MiniMax-M2.7-abliterated-Q4_K_M.gguf-00003-of-00004.gguf", sha256 = "e200c8e42237b694663199dfc98824c5925dc60e096e80db79e51076296afc1f", size_gb = 44.76 },
+  { url = "https://huggingface.co/Youssofal/MiniMax-M2.7-Abliterated-Heretic-GGUF/resolve/0d6ea570689716128e83ab2a675bd453fae40fb9/MiniMax-M2.7-abliterated-Q4_K_M/MiniMax-M2.7-abliterated-Q4_K_M.gguf-00004-of-00004.gguf", sha256 = "f986916db0815da5a0ff212188847f68a4d0b04cf33908a8834df3f1c98b79eb", size_gb = 3.74 },
+]
+
+[requirements]
+gpu_ram_gb = 46
+cpu_ram_gb = 160
+disk_gb = 150
+cores = 16
+pcie = 20
+inet_mbps = 800
+cuda = "12.8"
+max_wait_min = 25
+server_cpu = true
+
+[server]
+context = 131072
+fit = true
+tool_test = "warn"
+ram_bandwidth_gbs = 60
+args = ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]

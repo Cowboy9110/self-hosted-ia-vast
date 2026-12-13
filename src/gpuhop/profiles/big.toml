@@ -1,0 +1,27 @@
+description = "EXPERIMENTAL — a 120B MoE (gpt-oss-120b, Apache-2.0) split between GPU and RAM. Slower, much stronger. Thresholds not yet measured on real machines."
+
+[model]
+main = "gpt-oss-120b-Q4_K_M-00001-of-00002.gguf"
+alias = "gpuhop"
+files = [
+  { url = "https://huggingface.co/unsloth/gpt-oss-120b-GGUF/resolve/ff1a82da6ad466e32284fa3d2b86694db3204789/Q4_K_M/gpt-oss-120b-Q4_K_M-00001-of-00002.gguf", sha256 = "b1d7474caa92717b8a7f75e3c1d1006eb40f3bd3591522e5a2b095f36b12757d", size_gb = 49.63 },
+  { url = "https://huggingface.co/unsloth/gpt-oss-120b-GGUF/resolve/ff1a82da6ad466e32284fa3d2b86694db3204789/Q4_K_M/gpt-oss-120b-Q4_K_M-00002-of-00002.gguf", sha256 = "b7cc4f7dd8dfd252900d79ab462abc0ad4bf06e4bcf0e59e491b6625bfee36e6", size_gb = 13.14 },
+]
+
+[requirements]
+gpu_ram_gb = 24
+cpu_ram_gb = 96
+disk_gb = 80
+cores = 16
+pcie = 20
+inet_mbps = 800
+cuda = "12.8"
+max_wait_min = 18
+server_cpu = true    # prefers recent server CPUs (fast memory) and a PCIe Gen4 x16 link
+
+[server]
+context = 65536
+fit = true
+tool_test = "warn"
+ram_bandwidth_gbs = 40   # measured on the machine before the download starts (sysbench)
+args = ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
