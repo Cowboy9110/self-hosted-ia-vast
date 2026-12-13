@@ -183,7 +183,7 @@ class Config(unittest.TestCase):
         self.assertEqual(env["VAST_API_KEY"], "k")
 
 
-class Up(unittest.TestCase):
+class UpBase(unittest.TestCase):
     def setUp(self):
         FakeRemote.instances = []
         FakeRemote.probe = helpers.GOOD_PROBE
@@ -200,6 +200,8 @@ class Up(unittest.TestCase):
     def up(self, vast, name="code", **kw):
         return session.up(CFG, name, yes=True, vast=vast, remote_cls=FakeRemote, sleep=lambda s: None, **kw)
 
+
+class Up(UpBase):
     def test_happy_path(self):
         v = FakeVast()
         r = self.up(v)
@@ -419,6 +421,133 @@ class ForeignInstances(unittest.TestCase):
             session.up(CFG, "code", yes=True, vast=v, remote_cls=FakeRemote, sleep=lambda s: None)
         self.assertEqual(len(v.created), 1)
         self.assertNotIn(99, v.destroyed)
+
+
+class Engines(UpBase):
+    """Ollama engine, featured profiles, engine override."""
+
+    def test_featured_profiles_load_and_ollama_gets_enough_disk(self):
+        allp = profiles.load_all()
+        for n in ("uncensored-code", "uncensored-xl", "uncensored-xl-q3"):
+            self.assertIn(n, allp)
+        u = allp["uncensored-code"]
+        self.assertEqual(u["engine"], "ollama")
+        self.assertGreaterEqual(u["requirements"]["disk_gb"], int(2 * u["size_gb"]) + 10)   # file + Ollama copy
+        self.assertEqual(u["requirements"]["gpu_ram_gb"], 38)
+
+    def test_engine_override_rules(self):
+        q = profiles.get("uncensored-code", "llama.cpp")
+        self.assertEqual(q["engine"], "llama.cpp")
+        self.assertIn("--temp", q["server"]["args"])
+        self.assertLess(q["requirements"]["disk_gb"], profiles.get("uncensored-code")["requirements"]["disk_gb"])
+        self.assertEqual(profiles.get("code", "ollama")["engine"], "ollama")
+        with self.assertRaises(GpuhopError):
+            profiles.get("chat", "ollama")            # split model: Ollama cannot import it
+        with self.assertRaises(GpuhopError):
+            profiles.get("code", "nope")
+
+    def test_ollama_commands_and_boot_script(self):
+        p = profiles.get("uncensored-code")
+        cfg = config.load()
+        boot = bootgen.boot_script(p, cfg)
+        self.assertIn("ollama-linux-amd64.tar.zst", boot)
+        self.assertNotIn("llama-server", boot)
+        self.assertEqual(subprocess.run(["bash", "-n"], input=boot, text=True, capture_output=True).returncode, 0)
+        self.assertIn("OLLAMA_CONTEXT_LENGTH=131072", bootgen.server_command(p, 8))
+        self.assertIn("OLLAMA_KEEP_ALIVE=-1", bootgen.server_command(p, 8))
+        mf = bootgen.modelfile(p)
+        self.assertIn("FROM /workspace/models/", mf)
+        self.assertIn("PARAMETER temperature 0.7", mf)
+        self.assertIn("ollama create gpuhop", bootgen.ollama_create(p))
+        # llama.cpp profiles still install llama.cpp, not Ollama
+        self.assertIn("llama-server", bootgen.boot_script(profiles.get("code"), cfg))
+
+    def test_ollama_options_must_be_numbers(self):
+        bad = dict(description="x", engine="ollama", model=dict(main="a.gguf", files=[dict(url="https://x/a.gguf", sha256="0" * 64, size_gb=1)]),
+                   requirements=dict(gpu_ram_gb=8, disk_gb=20), server=dict(options={"temperature": "0.7; rm -rf /"}))
+        with self.assertRaises(GpuhopError):
+            profiles._validate("bad", bad)
+
+    def test_up_with_ollama_engine_runs_create_and_preload(self):
+        v = FakeVast()
+        FakeRemote.probe = helpers.GOOD_PROBE.replace("vram_total_mib=24576", "vram_total_mib=49140")
+        self.up(v, "uncensored-code")
+        cmds = " | ".join(FakeRemote.instances[-1].commands)
+        self.assertIn("ollama serve", cmds)
+        self.assertIn("ollama create gpuhop", cmds)
+        self.assertIn("keep_alive", cmds)
+        self.assertTrue(state.session()["ready"])
+        self.assertGreaterEqual(v.created[0]["disk"], 113)
+
+
+class WebSearchAndClaude(unittest.TestCase):
+    def test_mcp_protocol_and_search_formatting(self):
+        from gpuhop import mcp_search
+        r = mcp_search.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        self.assertEqual(r["result"]["serverInfo"]["name"], "gpuhop-search")
+        self.assertIsNone(mcp_search.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+        self.assertEqual(mcp_search.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"][0]["name"], "web_search")
+        self.assertIn("error", mcp_search.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "other"}}))
+
+        class Resp:
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+            def read(s, *a): return json.dumps({"results": [{"title": "T", "url": "https://e.x", "content": "C" * 900}], "answers": ["42"]}).encode()
+        seen = {}
+
+        def opener(url, timeout):
+            seen["url"] = url
+            return Resp()
+        with mock.patch.dict(os.environ, {"GPUHOP_SEARCH_URL": "http://127.0.0.1:8890/"}):
+            out = mcp_search.search({"query": "a b&c", "count": 3}, opener=opener)
+        self.assertTrue(seen["url"].startswith("http://127.0.0.1:8890/search?q=a+b%26c&format=json"))
+        self.assertIn("untrusted", out)
+        self.assertIn("Direct answer: 42", out)
+        self.assertLess(len(out), 1200)               # snippets are cut
+        with mock.patch.dict(os.environ, {"GPUHOP_SEARCH_URL": "file:///etc/passwd"}):
+            self.assertIn("not configured", mcp_search.search({"query": "x"}))   # only http(s) is ever contacted
+
+    def test_claude_environment_never_carries_real_keys_and_uses_own_config(self):
+        from gpuhop import claude
+        helpers.temp_home()
+        state.save_session(instance=1, profile="code", ready=True, ip="1.2.3.4", port=22)
+        cfg = dict(config.load(), search_url="http://127.0.0.1:8890")
+        leak = {"ANTHROPIC_API_KEY": "sk-ant-REAL", "CLAUDE_CODE_OAUTH_TOKEN": "tok", "AI_AGENT": "x", "HOME": os.environ.get("HOME", "/")}
+        with mock.patch.dict(os.environ, leak), mock.patch.object(claude.tunnel, "is_up", return_value=True), \
+                mock.patch.object(claude, "find_claude", return_value="/usr/bin/claude"):
+            argv, env = claude.prepare(cfg, extra=["-c"])
+        self.assertEqual(env["ANTHROPIC_API_KEY"], "")
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
+        self.assertNotIn("AI_AGENT", env)
+        self.assertEqual(env["ANTHROPIC_BASE_URL"], f"http://127.0.0.1:{cfg['local_port']}")
+        self.assertEqual(env["DISABLE_TELEMETRY"], "1")
+        self.assertTrue(env["CLAUDE_CONFIG_DIR"].startswith(str(config.config_dir())))
+        self.assertNotIn("--dangerously-skip-permissions", argv)       # off unless asked
+        self.assertIn("--mcp-config", argv)
+        self.assertEqual(argv[-1], "-c")
+        self.assertEqual(argv[argv.index("--model") + 1], "gpuhop")
+        self.assertIn("WebSearch", (config.config_dir() / "claude" / "settings.json").read_text())
+        with mock.patch.object(claude.tunnel, "is_up", return_value=True), mock.patch.object(claude, "find_claude", return_value="/usr/bin/claude"):
+            argv2, _env2 = claude.prepare(dict(cfg, search_url=""), auto_approve=True)
+        self.assertIn("--dangerously-skip-permissions", argv2)
+        self.assertNotIn("--mcp-config", argv2)
+
+    def test_claude_with_a_forwarded_port_needs_no_local_session_and_refuses_remote_urls(self):
+        from gpuhop import claude
+        helpers.temp_home()
+        with mock.patch.object(claude, "find_claude", return_value="/usr/bin/claude"):
+            argv, env = claude.prepare(config.load(), url="http://127.0.0.1:8321", model="m")
+            self.assertEqual(env["ANTHROPIC_BASE_URL"], "http://127.0.0.1:8321")
+            self.assertEqual(argv[argv.index("--model") + 1], "m")
+            for bad in ("http://203.0.113.9:8321", "https://evil.example", "http://127.0.0.1.evil.example"):
+                with self.assertRaises(GpuhopError):
+                    claude.prepare(config.load(), url=bad)
+
+    def test_claude_needs_a_running_model(self):
+        from gpuhop import claude
+        helpers.temp_home()
+        with self.assertRaises(GpuhopError):
+            claude.prepare(config.load())
 
 
 class Customize(unittest.TestCase):

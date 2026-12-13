@@ -23,6 +23,9 @@ DEFAULTS = {
     "idle_minutes": 15,          # destroyed after this long without any activity (and no GPU work)
     "local_port": 8321,          # where the model appears on this machine (127.0.0.1 only)
     "llama_cpp_tag": "b13171",   # pinned llama.cpp release used on the rented machine
+    "ollama_tag": "v0.40.21",    # pinned Ollama release (profiles with engine = "ollama")
+    "default_profile": "",       # profile started by a bare `gpuhop up` (empty = ask)
+    "search_url": "",            # your SearXNG address, enables web search in `gpuhop claude` (e.g. http://127.0.0.1:8890)
 }
 
 

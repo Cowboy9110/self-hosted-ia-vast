@@ -26,6 +26,9 @@ gpuhop config currency EUR          # USD or EUR
 | `local_port` | 8321 | where the model appears on your computer (`127.0.0.1` only) |
 | `language` | auto | `en` or `fr` |
 | `llama_cpp_tag` | b13171 | llama.cpp release installed on the rented machine |
+| `ollama_tag` | v0.40.21 | Ollama release installed on the machine (profiles with `engine = "ollama"`) |
+| `default_profile` | *(empty)* | profile started by a bare `gpuhop up` (empty = ask) |
+| `search_url` | *(empty)* | your SearXNG address: enables web search in `gpuhop claude` |
 
 ## Your own profile: the model and the machine
 

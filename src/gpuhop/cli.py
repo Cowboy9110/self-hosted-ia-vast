@@ -156,6 +156,9 @@ CONFIG_HELP = {
     "idle_minutes": ("number", "minutes without use before the machine is destroyed", "minutes sans usage avant destruction de la machine"),
     "local_port": ("number", "port where the model appears on this computer (127.0.0.1 only)", "port où le modèle apparaît sur cet ordinateur (127.0.0.1 seulement)"),
     "llama_cpp_tag": ("text", "llama.cpp release installed on the rented machine", "version de llama.cpp installée sur la machine louée"),
+    "ollama_tag": ("text", "Ollama release installed on the rented machine (engine = \"ollama\")", "version d'Ollama installée sur la machine louée (engine = \"ollama\")"),
+    "default_profile": ("profile name", "profile started by a bare `gpuhop up` (empty = ask)", "profil lancé par un simple `gpuhop up` (vide = demander)"),
+    "search_url": ("http(s) URL", "your SearXNG address: enables web search in `gpuhop claude`", "l'adresse de ton SearXNG : active la recherche web dans `gpuhop claude`"),
 }
 
 
@@ -178,6 +181,10 @@ def cmd_config(a):
         val = type(old)(a.value.replace(",", ".")) if not isinstance(old, str) else a.value
     except ValueError:
         raise GpuhopError(_(f"'{a.value}' is not valid for {a.key} (expected: {CONFIG_HELP[a.key][0]}).", f"« {a.value} » n'est pas valide pour {a.key} (attendu : {CONFIG_HELP[a.key][0]})."))
+    if a.key == "default_profile" and val and val not in profiles.load_all():
+        raise GpuhopError(_(f"Unknown profile '{val}' (see `gpuhop profiles`).", f"Profil inconnu « {val} » (voir `gpuhop profiles`)."))
+    if a.key == "search_url" and val and not val.startswith(("http://", "https://")):
+        raise GpuhopError(_("The URL must start with http:// or https://", "L'URL doit commencer par http:// ou https://"))
     if isinstance(old, (int, float)) and val <= 0:
         raise GpuhopError(_("The value must be positive.", "La valeur doit être positive."))
     if a.key == "currency":
@@ -215,6 +222,22 @@ def cmd_profile_new(a):
     return 0
 
 
+def cmd_claude(a):
+    """Claude Code on this computer, answered by the rented model."""
+    from . import claude as cc
+    cfg = _cfg()
+    argv, env = cc.prepare(cfg, extra=a.args, model=a.model, auto_approve=a.auto_approve, url=a.url)
+    info(_(f"Claude Code → your model ({env['ANTHROPIC_BASE_URL']}). Web search: ", f"Claude Code → ton modèle ({env['ANTHROPIC_BASE_URL']}). Recherche web : ")
+         + (cfg["search_url"] if cfg["search_url"] else _("off (set `search_url`)", "désactivée (règle `search_url`)")))
+    os.execvpe(argv[0], argv, env)
+
+
+def cmd_mcp_search(a):
+    from . import mcp_search
+    mcp_search.serve()
+    return 0
+
+
 def _est_line(vast, cfg, name):
     p = profiles.get(name)
     c, n, cap = session.estimate(vast, cfg, p)
@@ -241,13 +264,15 @@ def cmd_up(a):
             raise GpuhopError(_(f"--max-price cannot exceed the cap in your config ({cfg['max_price_per_hour']}). Edit {config.config_file()} to change the cap.",
                                 f"--max-price ne peut pas dépasser le plafond de ta config ({cfg['max_price_per_hour']}). Modifie {config.config_file()} pour le changer."))
         cfg["max_price_per_hour"] = a.max_price
-    name = a.profile
+    name = a.profile or cfg.get("default_profile") or None
+    if name and not a.profile:
+        info(_(f"Default profile: {name} (change it with `gpuhop config default_profile NAME`)", f"Profil par défaut : {name} (change-le avec `gpuhop config default_profile NOM`)"))
     if not name:
         vast = _vast()
         names = sorted(profiles.load_all())
         print(_("Which profile?\n", "Quel profil ?\n"))
         for i, n in enumerate(names, 1):
-            print(f"  {i}) {paint(1, n):<14} {profiles.get(n)['description']}\n     {_est_line(vast, cfg, n)[1]}")
+            print(f"  {i}) {paint(1, n):<18} [{profiles.get(n)['engine']}] {profiles.get(n)['description']}\n     {_est_line(vast, cfg, n)[1]}")
         try:
             k = input(_("\nNumber (Enter to cancel): ", "\nNuméro (Entrée pour annuler) : ")).strip()
         except EOFError:
@@ -255,7 +280,7 @@ def cmd_up(a):
         if not k.isdigit() or not 1 <= int(k) <= len(names):
             return 0
         name = names[int(k) - 1]
-    r = session.up(cfg, name, yes=a.yes, measure=a.measure)
+    r = session.up(cfg, name, yes=a.yes, measure=a.measure, engine=a.engine)
     return 0 if r is not None or not a.yes else 1
 
 
@@ -360,9 +385,15 @@ def build_parser():
     p = sub.add_parser("config", help="show or change a setting (price cap, idle time, port…)"); p.add_argument("key", nargs="?"); p.add_argument("value", nargs="?"); p.set_defaults(fn=cmd_config)
     p = sub.add_parser("profile", help="create your own profile").add_subparsers(dest="sub", required=True).add_parser("new", help="copy a profile to customise it")
     p.add_argument("name"); p.add_argument("--from", dest="source", default="code", help="profile to start from (default: code)"); p.set_defaults(fn=cmd_profile_new)
+    p = sub.add_parser("claude", help="run Claude Code on this computer, answered by your rented model")
+    p.add_argument("--model"); p.add_argument("--url", help="model address when it runs elsewhere (e.g. forwarded from your VPS): http://127.0.0.1:8321")
+    p.add_argument("--auto-approve", action="store_true", help="skip Claude Code's permission prompts (it then runs commands without asking)")
+    p.add_argument("args", nargs=argparse.REMAINDER, help="passed to Claude Code (e.g. -c, -r)"); p.set_defaults(fn=cmd_claude)
+    sub.add_parser("mcp-search", help=argparse.SUPPRESS).set_defaults(fn=cmd_mcp_search)
     p = sub.add_parser("estimate", help="price and wait for each profile, right now (rents nothing)"); p.add_argument("profile", nargs="?"); p.set_defaults(fn=cmd_estimate)
     p = sub.add_parser("up", help="rent a machine and load a model")
     p.add_argument("profile", nargs="?"); p.add_argument("-y", "--yes", action="store_true"); p.add_argument("--max-price", type=float)
+    p.add_argument("--engine", choices=["llama.cpp", "ollama"], help="run the model with another engine than the profile's")
     p.add_argument("--measure", action="store_true", help="also measure tokens/s and a 20 000-token prompt"); p.set_defaults(fn=cmd_up)
     p = sub.add_parser("down", help="destroy gpuhop's machine, stop billing"); p.add_argument("-y", "--yes", action="store_true")
     p.add_argument("--all", action="store_true", help="also destroy instances of your account that gpuhop did not create"); p.set_defaults(fn=cmd_down)

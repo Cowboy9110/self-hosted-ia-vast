@@ -97,6 +97,10 @@ class FakeRemote:
             return 0, "32\n", ""
         if "/health" in command:
             return 0, '{"status":"ok"}', ""
+        if "/api/version" in command:
+            return 0, '{"version":"0.40.21"}', ""
+        if "/api/ps" in command:
+            return 0, '{"models":[{"name":"gpuhop"}]}', ""
         if "pgrep -x llama-server" in command:
             return 0, "", ""
         return 0, "", ""

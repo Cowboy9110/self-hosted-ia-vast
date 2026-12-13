@@ -6,6 +6,7 @@ A profile is one TOML file in `~/.config/gpuhop/profiles/` (a file with the same
 ```toml
 description = "One line shown in the menu"
 # fallback = "other-profile"   # tried when no machine fits this one (e.g. a smaller quantisation)
+# engine = "ollama"            # "llama.cpp" (default) or "ollama": one .gguf file only, needs ~2x the model size in disk
 
 [model]
 main  = "Model-Q4_K_M.gguf"         # file given to llama-server (the first shard if the model is split)
@@ -53,3 +54,7 @@ curl -s "https://huggingface.co/api/models/OWNER/REPO/revision/<commit>?blobs=tr
 * Models with their own tool-call format (MiniMax, gpt-oss, …) rely on the chat template inside the GGUF and llama.cpp's
   `--jinja`. Keep `tool_test = "warn"` until you have seen it pass once.
 * Check the licence of the model before using it commercially. Shipped profiles say which licence they use.
+
+## Ollama profiles
+
+With `engine = "ollama"`, sampling settings go in a `[server.options]` table (numbers only), e.g. `temperature = 0.7`, `top_p = 0.8`, `top_k = 20`, `repeat_penalty = 1.05`; `[server] args` is ignored. See [CLAUDE-CODE.md](CLAUDE-CODE.md#engines-llamacpp-or-ollama).

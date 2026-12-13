@@ -5,6 +5,7 @@ at once; an interrupted or failed start destroys the instance it created; at mos
 import base64
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -50,10 +51,10 @@ def estimate(vast, cfg, p):
     return c, n, cap
 
 
-def up(cfg, profile_name, *, yes=False, vast=None, remote_cls=Remote, measure=False, sleep=time.sleep, poll=6):
+def up(cfg, profile_name, *, yes=False, vast=None, remote_cls=Remote, measure=False, sleep=time.sleep, poll=6, engine=None):
     from .vast import Vast
     vast = vast or Vast()
-    p = profiles.get(profile_name)
+    p = profiles.get(profile_name, engine)
     cap = config.price_cap_usd(cfg)
     existing = state.own(vast.instances())
     if existing:
@@ -235,26 +236,41 @@ def _start_engine(remote, p, cfg, sleep):
         if remote.run("test -f /workspace/dl/LLAMA_OK")[0] == 0:
             break
         if remote.run("test -f /workspace/dl/LLAMA_FAIL")[0] == 0:
-            raise GpuhopError(_("llama.cpp could not be installed on the machine.", "llama.cpp n'a pas pu être installé sur la machine."))
+            raise GpuhopError(_(f"{p['engine']} could not be installed on the machine.", f"{p['engine']} n'a pas pu être installé sur la machine."))
         sleep(3)
     rc, out, _e = remote.run("nproc")
     nt = min(int(out.strip() or 8), 24) if out.strip().isdigit() else 8
-    info(_(f"Starting the model server (context {p['server']['context']}, {nt} threads)…", f"Démarrage du serveur de modèle (contexte {p['server']['context']}, {nt} threads)…"))
+    info(_(f"Starting the model server ({p['engine']}, context {p['server']['context']})…", f"Démarrage du serveur de modèle ({p['engine']}, contexte {p['server']['context']})…"))
+    ollama = p["engine"] == "ollama"
     remote.run(bootgen.server_command(p, nt))
+    proc = "ollama" if ollama else "llama-server"
     t = time.time()
-    while time.time() - t < 1080:
-        rc, out, _e = remote.run(f"curl -s -m 3 127.0.0.1:{bootgen.ENGINE_PORT}/health")
-        if '"ok"' in out.replace(" ", ""):
-            break
-        if remote.run("pgrep -x llama-server >/dev/null")[0] != 0:
-            tail = remote.run("tail -15 /var/log/gpuhop/server.log")[1]
-            raise GpuhopError(_("The model server stopped. Last log lines:\n", "Le serveur de modèle s'est arrêté. Dernières lignes :\n") + tail)
-        sleep(3)
+    if ollama:
+        _wait_up(remote, proc, f"curl -s -m 3 127.0.0.1:{bootgen.ENGINE_PORT}/api/version", '"version"', 120, sleep, _("Ollama did not start.", "Ollama n'a pas démarré."))
+        remote.run("cat > /workspace/Modelfile", stdin=bootgen.modelfile(p))
+        rc, out, _e = remote.run(bootgen.ollama_create(p), timeout=1800)
+        if rc != 0:
+            raise GpuhopError(_("`ollama create` failed: ", "`ollama create` a échoué : ") + out[-300:])
+        remote.run(f"curl -s -m 1500 127.0.0.1:{bootgen.ENGINE_PORT}/api/generate -d " + shlex.quote(json.dumps({"model": p["model"]["alias"], "keep_alive": -1})), timeout=1600)
+        _wait_up(remote, proc, f"curl -s -m 3 127.0.0.1:{bootgen.ENGINE_PORT}/api/ps", p["model"]["alias"], 300, sleep, _("The model did not load in VRAM.", "Le modèle ne s'est pas chargé en VRAM."))
     else:
-        raise GpuhopError(_("The model server did not answer within 18 min.", "Le serveur de modèle ne répond pas après 18 min."))
+        _wait_up(remote, proc, f"curl -s -m 3 127.0.0.1:{bootgen.ENGINE_PORT}/health", '"ok"', 1080, sleep, _("The model server did not answer within 18 min.", "Le serveur de modèle ne répond pas après 18 min."))
     ok(_(f"Model server ready (loaded in {time.time() - t:.0f}s).", f"Serveur de modèle prêt (chargé en {time.time() - t:.0f} s)."))
     remote.run("cat > /workspace/gpuhop-nginx.conf", stdin=bootgen.NGINX_CONF)
     remote.run(bootgen.START_FACADE)
+
+
+def _wait_up(remote, proc, probe, needle, limit_s, sleep, timeout_msg):
+    t = time.time()
+    while time.time() - t < limit_s:
+        rc, out, _e = remote.run(probe)
+        if needle in out.replace(" ", ""):
+            return
+        if remote.run(f"pgrep -x {proc} >/dev/null")[0] != 0:
+            tail = remote.run("tail -15 /var/log/gpuhop/server.log")[1]
+            raise GpuhopError(_("The model server stopped. Last log lines:\n", "Le serveur de modèle s'est arrêté. Dernières lignes :\n") + tail)
+        sleep(3)
+    raise GpuhopError(timeout_msg)
 
 
 def _http(port, path, body=None, timeout=900):

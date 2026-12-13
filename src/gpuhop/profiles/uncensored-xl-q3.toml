@@ -1,5 +1,5 @@
-# EXAMPLE — MiniMax-M2.7 abliterated (Q3_K_M, 109 GB) split between GPU and RAM. NON-COMMERCIAL licence of the base model.
-# Needs a machine with lots of RAM: few offers qualify under a low price cap. Copy to ~/.config/gpuhop/profiles/ to use it.
+# FEATURED — MiniMax-M2.7 abliterated (Q3_K_M, 109 GB) split between GPU and RAM. NON-COMMERCIAL licence of the base model.
+# Needs a machine with lots of RAM: few offers qualify under a low price cap. Make your own variant with `gpuhop profile new NAME --from uncensored-xl-q3`.
 description = "MiniMax-M2.7 abliterated Q3_K_M (community), GPU + RAM, 128k context — slow but strong"
 
 [model]

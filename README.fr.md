@@ -3,11 +3,11 @@
 *Outil en ligne de commande : `gpuhop`. Créé par [Imad Bouzalmata](https://github.com/Cowboy9110).* · [English](README.md)
 
 **Fais tourner ton propre modèle d'IA sur un GPU loué, seulement le temps de t'en servir.** Une commande pour démarrer, une pour arrêter,
-un plafond de prix strict, et arrêt automatique à l'inactivité. Modèles open source (via [llama.cpp](https://github.com/ggml-org/llama.cpp)) sur [Vast.ai](https://vast.ai).
+un plafond de prix strict, et arrêt automatique à l'inactivité. Modèles open source (via [llama.cpp](https://github.com/ggml-org/llama.cpp) ou [Ollama](https://ollama.com)) sur [Vast.ai](https://vast.ai).
 Tu obtiens un serveur de modèle privé sur `http://127.0.0.1:8321` qui parle les API OpenAI et Anthropic : branche une appli de chat,
 un assistant de code ou un script.
 
-> gpuhop loue le GPU et prépare le modèle. Il **n'inclut pas** de page web de discussion : tu y connectes l'outil que tu aimes déjà (étape 5 du guide).
+> **Priorité : la ligne de commande.** `gpuhop claude` ouvre [Claude Code](https://docs.claude.com/claude-code) sur ton ordinateur, servi par *ton* modèle, avec recherche web. Une page web de discussion est optionnelle (Open WebUI, voir le guide).
 
 ## Pour commencer : 4 étapes
 
@@ -19,6 +19,34 @@ gpuhop init     # 2. colle ta clé API Vast.ai, choisis ton prix horaire maximum
 gpuhop up       # 3. choisis un profil → il loue, vérifie et prépare la machine (~6 min)
 gpuhop down     # 4. arrêter (automatique aussi après 15 min sans usage)
 ```
+Puis, pendant qu'il tourne : **`gpuhop claude`** (assistant de code dans ton terminal, 100 % ton modèle).
+
+## Modèles mis en avant : choisis, change quand tu veux
+
+| Profil | Modèle | Moteur | Mémoire GPU | Pour |
+|---|---|---|---|---|
+| `uncensored-code` | Qwen4 35B-A3B *abliterated*, Q6_K, contexte 128k | Ollama | 38 Go | agent de code rapide, 100 % sur le GPU (~150-185 tok/s mesurés sur une RTX 6000 Ada) |
+| `uncensored-xl` / `-xl-q3` | MiniMax-M2.7 *abliterated*, Q4_K_M / Q3_K_M | llama.cpp | 46 Go + beaucoup de RAM | le plus fort, plus lent (licence non commerciale) |
+| `code`, `chat`, `big` | Modèles Apache-2.0, non modifiés | llama.cpp | 24-40 Go | le choix neutre |
+
+*Abliterated* = fine-tune communautaire dont les refus sont retirés : lis chaque fiche de modèle, tu es responsable de ce que tu fais tourner.
+
+```bash
+gpuhop up uncensored-code                      # lancer directement un modèle mis en avant
+gpuhop up uncensored-code --engine llama.cpp   # même modèle, autre moteur, une fois
+gpuhop config default_profile uncensored-code  # ce que lance un simple `gpuhop up`
+gpuhop profile new mien --from uncensored-code # ta variante (modèle, contexte, mémoire GPU…)
+```
+
+## Claude Code + recherche web sur ton PC
+
+```bash
+gpuhop config search_url http://127.0.0.1:8890   # optionnel : ton propre SearXNG (format JSON activé)
+gpuhop claude                                    # Claude Code → ton modèle loué
+gpuhop claude -c                                 # les arguments en plus vont à Claude Code (-c, -r…)
+gpuhop claude --url http://127.0.0.1:8321        # modèle lancé sur ton VPS et redirigé vers ce PC
+```
+Il faut [Claude Code](https://docs.claude.com/claude-code) installé, mais **aucun compte Anthropic ni clé** : il utilise son propre dossier de configuration, retire toutes les variables `ANTHROPIC_*`/`CLAUDE_*`, coupe la télémétrie et remplace son outil web par une recherche via *ton* SearXNG. Les demandes d'autorisation restent actives sauf si tu ajoutes `--auto-approve`. Détails : [docs/CLAUDE-CODE.fr.md](docs/CLAUDE-CODE.fr.md).
 **Sur ton PC ou sur un VPS ? Les deux chemins ont des étapes distinctes dans le guide. Première fois ? Lis-le d'abord : [docs/GETTING-STARTED.fr.md](docs/GETTING-STARTED.fr.md)** (prérequis, où trouver la clé API,
 brancher tes outils, que faire en cas d'échec).
 
@@ -30,8 +58,7 @@ Rien n'est figé : tu choisis le modèle, la machine, le budget.
 gpuhop config                              # plafond de prix, inactivité, port, langue… (les liste et les change)
 gpuhop profile new mon-modele --from code  # ton modèle et les exigences de machine (mémoire GPU, RAM, disque, marque du GPU…)
 ```
-Guide complet : **[docs/CUSTOMIZE.fr.md](docs/CUSTOMIZE.fr.md)**. Profils prêts à l'emploi : `code` (modèle de code 30B, GPU 24 Go), `chat` (35B, GPU 40 Go),
-`big` (120B, expérimental) et [examples/](examples/). Chaque fichier de modèle est épinglé sur un commit et vérifié par sha256.
+Guide complet : **[docs/CUSTOMIZE.fr.md](docs/CUSTOMIZE.fr.md)**. Profils prêts à l'emploi : voir le tableau ci-dessus. Chaque fichier de modèle est épinglé sur un commit et vérifié par sha256.
 
 ## Ce dont il te protège
 

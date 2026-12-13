@@ -3,11 +3,11 @@
 *Command-line tool: `gpuhop`. Created by [Imad Bouzalmata](https://github.com/Cowboy9110).* · [Français](README.fr.md)
 
 **Run your own AI model on a rented GPU, only while you use it.** One command to start, one to stop, a hard price cap, and
-automatic shutdown when idle. Open-source models (via [llama.cpp](https://github.com/ggml-org/llama.cpp)) on [Vast.ai](https://vast.ai).
+automatic shutdown when idle. Open-source models (via [llama.cpp](https://github.com/ggml-org/llama.cpp) or [Ollama](https://ollama.com)) on [Vast.ai](https://vast.ai).
 You end up with a private model server at `http://127.0.0.1:8321` that speaks the OpenAI and Anthropic APIs: plug in a chat app,
 a coding assistant or a script.
 
-> gpuhop rents the GPU and prepares the model. It does **not** include a chat web page: you connect the tool you already like (see step 5 of the guide).
+> **Priority: the command line.** `gpuhop claude` opens [Claude Code](https://docs.claude.com/claude-code) on your computer, answered by *your* model, with web search. A chat web page is optional (Open WebUI, see the guide).
 
 ## Start here: 4 steps
 
@@ -19,6 +19,34 @@ gpuhop init     # 2. paste your Vast.ai API key, choose your maximum price per h
 gpuhop up       # 3. pick a profile → it rents, checks and prepares the machine (~6 min)
 gpuhop down     # 4. stop (also automatic after 15 min without use)
 ```
+Then, while it runs: **`gpuhop claude`** (coding assistant in your terminal, 100 % your model).
+
+## Featured models: pick one, switch any time
+
+| Profile | Model | Engine | GPU memory | Good for |
+|---|---|---|---|---|
+| `uncensored-code` | Qwen4 35B-A3B *abliterated*, Q6_K, 128k context | Ollama | 38 GB | fast coding agent, 100 % on the GPU (~150-185 tok/s measured on an RTX 6000 Ada) |
+| `uncensored-xl` / `-xl-q3` | MiniMax-M2.7 *abliterated*, Q4_K_M / Q3_K_M | llama.cpp | 46 GB + lots of RAM | the strongest, slower (non-commercial licence) |
+| `code`, `chat`, `big` | Apache-2.0 models, no modification | llama.cpp | 24-40 GB | the neutral choice |
+
+*Abliterated* = community fine-tune with refusals removed: read each model card, you are responsible for what you run.
+
+```bash
+gpuhop up uncensored-code                      # start a featured model directly
+gpuhop up uncensored-code --engine llama.cpp   # same model, other engine, one time
+gpuhop config default_profile uncensored-code  # what a bare `gpuhop up` starts
+gpuhop profile new mine --from uncensored-code # your own variant (model, context, GPU memory…)
+```
+
+## Claude Code + web search on your PC
+
+```bash
+gpuhop config search_url http://127.0.0.1:8890   # optional: your own SearXNG (JSON format enabled)
+gpuhop claude                                    # Claude Code → your rented model
+gpuhop claude -c                                 # extra arguments go to Claude Code (-c, -r…)
+gpuhop claude --url http://127.0.0.1:8321        # model started on your VPS and forwarded to this PC
+```
+It needs [Claude Code](https://docs.claude.com/claude-code) installed, but **no Anthropic account and no key**: it uses its own config folder, strips every `ANTHROPIC_*`/`CLAUDE_*` variable, turns telemetry off and replaces its web tool by a search through *your* SearXNG. Permission prompts stay on unless you add `--auto-approve`. Details: [docs/CLAUDE-CODE.md](docs/CLAUDE-CODE.md).
 **On your PC or on a VPS? The two paths have separate steps in the guide. New here? Read it first: [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)** (prerequisites, where to find the API key,
 connecting your tools, what to do if something fails).
 
@@ -30,8 +58,7 @@ Nothing is hard-coded: you choose the model, the machine, the budget.
 gpuhop config                              # price cap, idle time, port, language… (lists and changes them)
 gpuhop profile new my-model --from code    # your own model and machine requirements (GPU memory, RAM, disk, GPU brand…)
 ```
-Full guide: **[docs/CUSTOMIZE.md](docs/CUSTOMIZE.md)**. Ready-made profiles: `code` (30B coding model, 24 GB GPU), `chat` (35B, 40 GB GPU),
-`big` (120B, experimental) and [examples/](examples/). Every model file is pinned to a commit and verified by sha256.
+Full guide: **[docs/CUSTOMIZE.md](docs/CUSTOMIZE.md)**. Ready-made profiles: see the table above. Every model file is pinned to a commit and verified by sha256.
 
 ## What it protects you from
 
