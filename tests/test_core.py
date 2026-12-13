@@ -30,20 +30,11 @@ class Profiles(unittest.TestCase):
                 self.assertRegex(f["sha256"], r"^[0-9a-f]{64}$")
                 self.assertRegex(f["url"], r"/resolve/[0-9a-f]{40}/")   # pinned to a commit, never a moving branch
 
-    def test_examples_load_when_copied(self):
-        d = config.config_dir() / "profiles"
-        d.mkdir(exist_ok=True)
-        for f in (os.path.join(os.path.dirname(__file__), "..", "examples")):
-            pass
-        ex = os.path.join(os.path.dirname(__file__), "..", "examples")
-        for n in os.listdir(ex):
-            (d / n).write_text(open(os.path.join(ex, n)).read())
+    def test_featured_profiles_chain_and_gating(self):
         allp = profiles.load_all()
         self.assertEqual(allp["uncensored-xl"]["fallback"], "uncensored-xl-q3")
         self.assertTrue(allp["uncensored-xl"]["gate_download"])      # 138 GB: never download before the machine is verified
         self.assertFalse(allp["code"]["gate_download"])
-        for n in os.listdir(ex):
-            (d / n).unlink()
 
     def test_bad_profiles_are_rejected_with_a_clear_message(self):
         d = config.config_dir() / "profiles"
