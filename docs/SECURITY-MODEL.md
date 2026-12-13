@@ -31,4 +31,4 @@ They are best effort: a crashed laptop cannot run the guard. On a server, use `g
 
 ## Reporting a vulnerability
 
-See [SECURITY.md](../SECURITY.md).
+Found a vulnerability? Open a private security advisory on the GitHub repository (Security tab).

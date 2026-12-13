@@ -19,7 +19,7 @@ gpuhop init     # 2. paste your Vast.ai API key, choose your maximum price per h
 gpuhop up       # 3. pick a profile → it rents, checks and prepares the machine (~6 min)
 gpuhop down     # 4. stop (also automatic after 15 min without use)
 ```
-**New here? Read the step-by-step guide: [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)** (prerequisites, where to find the API key,
+**On your PC or on a VPS? The two paths have separate steps in the guide. New here? Read it first: [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)** (prerequisites, where to find the API key,
 connecting your tools, what to do if something fails).
 
 ## Make it yours
@@ -51,6 +51,6 @@ Full guide: **[docs/CUSTOMIZE.md](docs/CUSTOMIZE.md)**. Ready-made profiles: `co
 * **Licences:** check each model's licence (profiles say which).
 * **Status:** version 0.1. Covered by offline tests (`python -m unittest discover -s tests -b`); **not yet validated on a real GPU run in this repository**. Real-world reports are welcome: `gpuhop report` prints what to attach.
 
-[Step-by-step guide](docs/GETTING-STARTED.md) · [Customize](docs/CUSTOMIZE.md) · [How it works](docs/HOW-IT-WORKS.md) · [Profiles](docs/PROFILES.md) · [Security](docs/SECURITY-MODEL.md) · [Contributing](CONTRIBUTING.md)
+[Step-by-step guide](docs/GETTING-STARTED.md) · [Customize](docs/CUSTOMIZE.md) · [Profiles](docs/PROFILES.md) · [Security](docs/SECURITY-MODEL.md)
 
 MIT licence — © 2026 Imad Bouzalmata.

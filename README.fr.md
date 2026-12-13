@@ -19,7 +19,7 @@ gpuhop init     # 2. colle ta clé API Vast.ai, choisis ton prix horaire maximum
 gpuhop up       # 3. choisis un profil → il loue, vérifie et prépare la machine (~6 min)
 gpuhop down     # 4. arrêter (automatique aussi après 15 min sans usage)
 ```
-**Première fois ? Lis le guide pas à pas : [docs/GETTING-STARTED.fr.md](docs/GETTING-STARTED.fr.md)** (prérequis, où trouver la clé API,
+**Sur ton PC ou sur un VPS ? Les deux chemins ont des étapes distinctes dans le guide. Première fois ? Lis-le d'abord : [docs/GETTING-STARTED.fr.md](docs/GETTING-STARTED.fr.md)** (prérequis, où trouver la clé API,
 brancher tes outils, que faire en cas d'échec).
 
 ## Fais-le à ta façon
@@ -51,6 +51,6 @@ Guide complet : **[docs/CUSTOMIZE.fr.md](docs/CUSTOMIZE.fr.md)**. Profils prêts
 * **Licences :** vérifie la licence de chaque modèle (les profils l'indiquent).
 * **État :** version 0.1. Couverte par des tests hors ligne (`python -m unittest discover -s tests -b`) ; **pas encore validée sur un vrai GPU dans ce dépôt**. Les retours réels sont les bienvenus : `gpuhop report` affiche quoi joindre.
 
-[Guide pas à pas](docs/GETTING-STARTED.fr.md) · [Personnaliser](docs/CUSTOMIZE.fr.md) · [Comment ça marche](docs/HOW-IT-WORKS.md) · [Profils](docs/PROFILES.md) · [Sécurité](docs/SECURITY-MODEL.md) · [Contribuer](CONTRIBUTING.md)
+[Guide pas à pas](docs/GETTING-STARTED.fr.md) · [Personnaliser](docs/CUSTOMIZE.fr.md) · [Profils](docs/PROFILES.md) · [Sécurité](docs/SECURITY-MODEL.md)
 
 Licence MIT — © 2026 Imad Bouzalmata.

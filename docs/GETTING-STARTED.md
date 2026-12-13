@@ -1,106 +1,90 @@
-# Getting started: from zero to a working AI in 10 minutes
+# Getting started
 
-This guide takes you from nothing to a model answering your questions, in order. Follow the numbers.
+**Goal:** a private AI model on a rented GPU, reachable at `http://127.0.0.1:8321` on your computer, that shuts itself down
+when you stop using it. Cost: about $0.20–0.80 per hour of use, nothing when off.
 
-**What you will have at the end:** a private AI model (an open-source LLM) running on a rented GPU, reachable from your
-computer at `http://127.0.0.1:8321`, that **shuts itself down** when you stop using it. Cost: roughly **$0.20–0.80 per hour of use**,
-nothing when it is off.
+## First, choose where gpuhop runs
 
-**What this tool is, and is not.** gpuhop rents the GPU, installs the model and opens the connection. It does **not** include
-a chat web page: you plug the address above into the tool you like (a chat app, a coding assistant, a script). Step 5 shows how.
+| | **A. On your PC** | **B. On a VPS / server** |
+|---|---|---|
+| Good for | trying it, occasional use | always-on server, several devices, automatic safety net after reboots |
+| gpuhop is installed on | your PC | the VPS |
+| The model is reachable at | `127.0.0.1:8321` on your PC | `127.0.0.1:8321` on the VPS, then forwarded to your PC |
+| Auto-shutdown works if the PC sleeps? | **no** (run `gpuhop down` before closing the lid) | **yes** (the VPS stays on) |
+
+Not sure? Start with **A**. Both need the same account, covered next.
+
+## 0. Your Vast.ai account (once, in a browser)
+1. Create an account at https://cloud.vast.ai/ and add credit (*Billing*; $5 is plenty to start).
+2. Open https://cloud.vast.ai/account/ → *API Keys* → create a key → keep it at hand.
 
 ---
 
-## 0. What you need (5 minutes, once)
+## A. Steps on your PC (Linux, macOS, or Windows with WSL)
 
-| You need | Where to get it |
-|---|---|
-| A computer or server with **Linux or macOS** (Windows: use WSL) | – |
-| **Python 3.9+** and the **`ssh`** command | already there on most systems (`python3 --version`, `ssh -V`) |
-| A **Vast.ai account with credit** (≥ $5 is plenty to start) | https://cloud.vast.ai/ → sign up → *Billing* → add credit |
-| A **Vast.ai API key** | https://cloud.vast.ai/account/ → *API Keys* → create one → copy it |
+You need Python 3.9+ and `ssh` (`python3 --version`, `ssh -V`).
 
-## 1. Install
+1. **Install**: `pipx install git+https://github.com/Cowboy9110/self-hosted-ia-vast`
+   (no pipx? `curl -fsSL https://raw.githubusercontent.com/Cowboy9110/self-hosted-ia-vast/main/install.sh | sh`). Check: `gpuhop --version`.
+2. **Configure**: `gpuhop init`: paste the API key (nothing is displayed) and the maximum price per hour (e.g. `0.8`).
+3. **Start**: `gpuhop up`, pick a profile by its number (`code` is a good first choice), confirm. Wait about 6 minutes. Keep the
+   terminal open meanwhile (Ctrl-C destroys the machine and stops billing). When you see `Ready … http://127.0.0.1:8321/v1`, it works.
+4. **Use it** from your tools: see *Connecting your tools* below.
+5. **Stop**: `gpuhop down` (automatic after 15 min without use).
 
-```bash
-pipx install git+https://github.com/Cowboy9110/self-hosted-ia-vast
-```
-No `pipx`? Use the installer instead (it creates its own virtualenv):
-```bash
-curl -fsSL https://raw.githubusercontent.com/Cowboy9110/self-hosted-ia-vast/main/install.sh | sh
-```
-Check: `gpuhop --version` prints a version number.
+## B. Steps on the VPS, then on your PC
 
-## 2. Configure (once)
+### On the VPS (over SSH)
+You need Python 3.9+ and `ssh`. Debian/Ubuntu: `sudo apt install pipx python3-venv openssh-client`.
+1. **Install**: `pipx install git+https://github.com/Cowboy9110/self-hosted-ia-vast` then `pipx ensurepath` (reopen the session).
+2. **Configure**: `gpuhop init` (API key + maximum price per hour).
+3. **Safety net, once**: `gpuhop install-timer && loginctl enable-linger "$USER"`. A stray machine gets stopped even after a reboot or logout.
+4. **Start**: `gpuhop up`, pick a profile, confirm, wait ~6 minutes. The model is now at `127.0.0.1:8321` **on the VPS**.
 
-```bash
-gpuhop init
-```
-It asks two things: your **API key** (paste it, nothing is displayed) and the **maximum price per hour** you accept
-(e.g. `0.8`). It then creates a dedicated SSH key and checks the connection to Vast.ai.
-`gpuhop doctor` re-checks everything and says what to fix. Want a different model or machine, price or idle time? See [CUSTOMIZE.md](CUSTOMIZE.md).
+### On your PC
+5. **Forward the port** so the VPS's `127.0.0.1:8321` appears on your PC:
+   `ssh -N -L 8321:127.0.0.1:8321 you@your-vps` (leave it running, or add `-f` to run it in the background).
+6. **Use it** from your tools at `http://127.0.0.1:8321/v1`: see below.
+7. **Stop**: on the VPS, `gpuhop down` (also automatic after 15 min idle). **Never expose port 8321 to the Internet**: the model server has no authentication.
 
-## 3. Start the AI
+---
 
-```bash
-gpuhop up
-```
-Pick a profile (type its number): **`code`** is a good first choice (a 30B coding model, ~6 minutes). gpuhop then:
-finds the best machine under your price cap → shows its price and wait → **asks you to confirm** → rents it, checks it is
-really what was advertised, downloads the model, starts it, opens the connection. The last line tells you it is ready:
-
-```
-✔ Ready in 6 min. OpenAI-compatible API: http://127.0.0.1:8321/v1
-```
-Billing starts when the machine is created, not when it is ready. **Don't close the terminal while it prepares**; Ctrl-C
-destroys the machine and stops billing.
-
-## 4. Check that it works
-
-```bash
-curl http://127.0.0.1:8321/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"model":"gpuhop","messages":[{"role":"user","content":"Say hello in one sentence."}]}'
-```
-You get a JSON answer with the model's reply.
-
-## 5. Use it from your tools
-
-The address is the same for everything. Pick what you use:
+## Connecting your tools (on the machine where you work)
 
 | Tool | Setting |
 |---|---|
-| **Any OpenAI-compatible tool** (Aider, Continue, OpenCode, scripts…) | base URL `http://127.0.0.1:8321/v1`, API key: anything (e.g. `none`), model `gpuhop` |
-| **A tool that speaks the Anthropic API** (some coding assistants) | `ANTHROPIC_BASE_URL=http://127.0.0.1:8321`, `ANTHROPIC_AUTH_TOKEN=none` |
-| **A chat web page** such as [Open WebUI](https://github.com/open-webui/open-webui) or [LobeChat](https://github.com/lobehub/lobe-chat), run with Docker on your computer | add an "OpenAI" connection with the base URL above (from a container, use `http://host.docker.internal:8321/v1`) |
+| **OpenAI-compatible tools** (Aider, Continue, OpenCode, scripts…) | base URL `http://127.0.0.1:8321/v1`, API key anything (`none`), model `gpuhop` |
+| **Tools speaking the Anthropic API** | `ANTHROPIC_BASE_URL=http://127.0.0.1:8321`, `ANTHROPIC_AUTH_TOKEN=none` |
+| **A chat web page** | see next section |
 
-## 6. Stop (important)
+Quick test: `curl http://127.0.0.1:8321/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"gpuhop","messages":[{"role":"user","content":"Say hello."}]}'`
+
+## A chat web page (Open WebUI) in front of it
+
+gpuhop provides the model server, not a web page. [Open WebUI](https://github.com/open-webui/open-webui) is a ready-made chat page you run
+next to it. *(Commands below follow Open WebUI's documentation; they have not been tested by this project.)*
 
 ```bash
-gpuhop down
+docker run -d --name open-webui --network=host -e PORT=3000 -e HOST=127.0.0.1 \
+  -e OPENAI_API_BASE_URL=http://127.0.0.1:8321/v1 -e OPENAI_API_KEY=none \
+  -e ANONYMIZED_TELEMETRY=false -e SCARF_NO_ANALYTICS=true -e DO_NOT_TRACK=true \
+  -v open-webui:/app/backend/data ghcr.io/open-webui/open-webui:main
 ```
-It also happens automatically after **15 minutes without a request** (and never while the model is still writing an answer).
-`gpuhop status` shows what is running and what it cost. After a long session, glance at https://cloud.vast.ai/instances/ once.
+Then open `http://localhost:3000`, create the local admin account, pick the model `gpuhop`.
+- **Setup A:** run it on your PC.
+- **Setup B:** run it on the VPS and forward port 3000 as in step 5 (`-L 3000:127.0.0.1:3000`), or run it on your PC.
 
----
-
-## On a server / VPS
-
-Do steps 0–3 over SSH, then run once:
-```bash
-gpuhop install-timer && loginctl enable-linger "$USER"
-```
-This adds a safety net that survives logouts and reboots. To reach the model from your laptop, forward the port:
-`ssh -L 8321:127.0.0.1:8321 you@your-server`. **Never expose port 8321 to the Internet** (no authentication on the model server).
+Starting and stopping the GPU is still done with `gpuhop up` / `gpuhop down`.
 
 ## When something goes wrong
 
 | What you see | What to do |
 |---|---|
-| `gpuhop: command not found` | `pipx ensurepath` (or add `~/.local/bin` to your PATH), open a new terminal |
+| `gpuhop: command not found` | `pipx ensurepath`, open a new terminal |
 | `Vast.ai rejected the key` | re-copy the key from https://cloud.vast.ai/account/ , run `gpuhop init` again |
-| *No machine under your price cap* | the market changes by the minute: retry in a few minutes, or raise the cap with `gpuhop up --max-price 1.0` (never above the cap in `config.toml`) |
-| *Machine does not match what was advertised* | normal: gpuhop destroyed it and tries another (max 2 per attempt). Nothing is left running |
-| Not sure if something still bills | `gpuhop status`, or https://cloud.vast.ai/instances/ |
-| Anything else | `gpuhop doctor`, then open an issue with the output of `gpuhop report` (it contains no secret) |
+| *No machine under your price cap* | retry in a few minutes, or `gpuhop up --max-price 1.0` (never above the cap in the settings) |
+| *Machine does not match the ad* | normal: it was destroyed and another is tried (2 max). Nothing is left running |
+| Doubt about billing | `gpuhop status`, or https://cloud.vast.ai/instances/ |
+| Anything else | `gpuhop doctor`, then open an issue with the output of `gpuhop report` (no secret in it) |
 
-More: [How it works](HOW-IT-WORKS.md) · [Customize](CUSTOMIZE.md) · [Profile reference](PROFILES.md) · [Security model](SECURITY-MODEL.md)
+Next: [Customize the model, the machine, the price](CUSTOMIZE.md) · [Profile reference](PROFILES.md) · [Security model](SECURITY-MODEL.md)
