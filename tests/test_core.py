@@ -1,5 +1,6 @@
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -291,6 +292,67 @@ class Up(UpBase):
         self.assertEqual(len(v.created), 2)   # the slow one was replaced once, then the second try also gave up
 
 
+class NothingLeftBilled(UpBase):
+    """Failures of Vast or of the terminal during a start must never leave a machine billed in silence."""
+
+    def test_refused_destruction_is_said_and_no_other_machine_is_rented(self):
+        v = FakeVast()
+        v.destroy = lambda iid: False
+        FakeRemote.probe = helpers.GOOD_PROBE.replace("vram_used_mib=3", "vram_used_mib=22000")
+        with self.assertRaises(session.StillBilled) as c:
+            self.up(v)
+        self.assertIn("5000", str(c.exception))
+        self.assertEqual(len(v.created), 1)
+        self.assertTrue(state.session()["condemned"])
+        self.m[3].assert_called()                 # the watcher keeps trying
+
+    def test_destruction_is_retried(self):
+        v, real, n = FakeVast(), None, []
+        real = v.destroy
+        v.destroy = lambda iid: (n.append(iid), len(n) >= 3 and real(iid))[1]
+        with mock.patch.object(session, "_wait_ssh", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.up(v)
+        self.assertEqual(v.live, [])
+        self.assertEqual(state.session(), {})
+
+    def test_lost_creation_answer_does_not_rent_a_second_machine(self):
+        v = FakeVast()
+        real = v.create
+        v.create = lambda *a: (real(*a), None)[1]
+        self.up(v)
+        self.assertEqual([i["id"] for i in v.live], [5000])
+        self.assertEqual(state.session()["instance"], 5000)
+
+    def test_interruption_during_the_creation_call(self):
+        v = FakeVast()
+        real = v.create
+
+        def create(*a):
+            real(*a)
+            raise KeyboardInterrupt
+        v.create = create
+        with self.assertRaises(KeyboardInterrupt):
+            self.up(v)
+        self.assertEqual(v.live, [])
+
+    def test_closed_terminal_or_kill_destroys_the_machine(self):
+        for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+            v = FakeVast()
+            before = signal.getsignal(sig)
+            with mock.patch.object(session, "_wait_ssh", side_effect=lambda *a: os.kill(os.getpid(), sig)), \
+                    mock.patch("sys.stderr", mock.Mock(write=mock.Mock(side_effect=OSError("terminal gone")))):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.up(v)
+            self.assertEqual(v.live, [], sig)
+            self.assertEqual(signal.getsignal(sig), before)
+
+    def test_watcher_starts_as_soon_as_the_machine_exists(self):
+        v = FakeVast()
+        with mock.patch.object(session, "_wait_running", side_effect=lambda *a: self.m[3].assert_called_once() or ("203.0.113.7", 40022)):
+            self.up(v)
+
+
 class Guard(unittest.TestCase):
     def setUp(self):
         for n in ("session.json", "ready_at", "guard-failures", "busy.pid", "guard.log"):
@@ -350,6 +412,19 @@ class Guard(unittest.TestCase):
         finally:
             state.busy(False)
         self.assertEqual(self.v.destroyed, [])
+
+    def test_killed_start_is_destroyed_at_once(self):
+        state.save_session(instance=7, profile="code")     # `up` died (kill -9): never ready, no busy pid
+        self.assertEqual(self.check("0 0"), "destroyed: start interrupted")
+        self.assertEqual(self.v.live, [])
+
+    def test_refused_destruction_is_retried_until_it_works(self):
+        real, self.v.destroy = self.v.destroy, lambda iid: False
+        self.assertTrue(self.check(f"0 {self.now - 16 * 60}").startswith("destroy-failed"))
+        self.v.destroy = real
+        self.assertTrue(self.check(f"1 {self.now}").startswith("destroyed"))
+        self.assertEqual(self.v.live, [])
+        self.assertEqual(state.session(), {})
 
     def test_stopped_instance_is_destroyed_after_20_minutes(self):
         self.v.live[0]["actual_status"] = "exited"

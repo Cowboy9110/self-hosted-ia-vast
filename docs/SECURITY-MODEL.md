@@ -25,7 +25,7 @@ anything on it. gpuhop is built so that this costs you little.
 
 ## Money guard-rails (they protect your wallet, not your secrets)
 
-Only instances labelled `gpuhop-*` are ever managed (your other Vast.ai instances are never counted, stopped or destroyed; `gpuhop down --all` is the explicit exception) · hard hourly cap · one instance at a time · at most 2 machines per `up` · failed or interrupted start ⇒ instance destroyed ·
+Only instances labelled `gpuhop-*` are ever managed (your other Vast.ai instances are never counted, stopped or destroyed; `gpuhop down --all` is the explicit exception) · hard hourly cap · one instance at a time · at most 2 machines per `up` · failed or interrupted start (Ctrl-C, closed terminal, killed process) ⇒ instance destroyed, and the destruction is checked in Vast's list: if it cannot be confirmed, gpuhop says so, rents nothing else and keeps trying ·
 `max_session_hours` ⇒ destroyed whatever happens · idle ⇒ destroyed · silent machine ⇒ destroyed.
 They are best effort: a crashed laptop cannot run the guard. On a server, use `gpuhop install-timer`.
 

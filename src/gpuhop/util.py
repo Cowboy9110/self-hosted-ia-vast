@@ -32,20 +32,27 @@ def paint(code, text):
     return f"\033[{code}m{text}\033[0m" if _tty() else text
 
 
+def _say(mark, msg, stream):
+    try:
+        print(mark, msg, file=stream, flush=True)
+    except (OSError, ValueError):   # the terminal was closed: never let a message stop a destruction
+        pass
+
+
 def ok(msg):
-    print(paint(32, "✔"), msg, flush=True)
+    _say(paint(32, "✔"), msg, sys.stdout)
 
 
 def info(msg):
-    print("…", msg, flush=True)
+    _say("…", msg, sys.stdout)
 
 
 def warn(msg):
-    print(paint(33, "!"), msg, file=sys.stderr, flush=True)
+    _say(paint(33, "!"), msg, sys.stderr)
 
 
 def err(msg):
-    print(paint(31, "✘"), msg, file=sys.stderr, flush=True)
+    _say(paint(31, "✘"), msg, sys.stderr)
 
 
 class GpuhopError(Exception):

@@ -32,6 +32,27 @@ class SshDown(Exception):
     pass
 
 
+class StillBilled(GpuhopError):
+    """A machine could not be confirmed destroyed: no other one may be rented."""
+
+
+_STOP_SIGNALS = tuple(getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n))
+
+
+def _on_stop_signal(*_a):
+    raise KeyboardInterrupt
+
+
+def _set_signals(handler):
+    """Ctrl-C, `kill` and a closed terminal (or lost SSH session) must all destroy the machine. Returns the old handlers."""
+    return {s: signal.signal(s, handler) for s in _STOP_SIGNALS}
+
+
+def _restore_signals(old):
+    for s, h in old.items():
+        signal.signal(s, h if h is not None else signal.SIG_DFL)
+
+
 def _ask(question, default_no=True):
     try:
         a = input(f"{question} [{'y/N' if default_no else 'Y/n'}] ").strip().lower()
@@ -98,26 +119,73 @@ def up(cfg, profile_name, *, yes=False, vast=None, remote_cls=Remote, measure=Fa
         state.busy(False)
 
 
-def _destroy(vast, iid, why):
-    err(_(f"{why}: destroying instance {iid}.", f"{why} : destruction de l'instance {iid}."))
-    vast.destroy(iid)
+def _destroy_confirmed(vast, ids, sleep, tries=6):
+    """Destroy `ids` and every other gpuhop instance, then check Vast's own list. True only when nothing is left.
+    `up` refuses to start when a gpuhop instance exists, so any one found here was created by this very start (including
+    one whose creation answer was lost)."""
+    todo = {i for i in ids if i}
+    clean = 0
+    for n in range(tries):
+        if n:
+            sleep(3)
+        for i in todo:
+            vast.destroy(i)
+        try:
+            todo = {i["id"] for i in state.own(vast.instances())}
+        except Exception:   # list unavailable: we know nothing, so we retry what we know
+            clean = 0
+            continue
+        clean = 0 if todo else clean + 1
+        if clean >= (1 if any(ids) else 2):   # id unknown: look twice, a new instance can take a moment to be listed
+            return True
+    return False
+
+
+def _find_created(vast, sleep):
+    """Vast gave no usable answer to a creation: was the machine created anyway? Returns its id or None."""
+    for n in range(3):
+        sleep(3)
+        found = state.own(vast.instances())
+        if found:
+            return found[0]["id"]
+    return None
+
+
+def _clean_up(vast, iid, why, sleep):
+    """Destroy first, talk afterwards: the terminal may be gone. Raises StillBilled when it cannot be confirmed."""
+    old = _set_signals(signal.SIG_IGN)   # a second Ctrl-C must not interrupt the destruction
+    try:
+        tunnel.stop()
+        done = _destroy_confirmed(vast, [iid], sleep)
+        if done:
+            state.clear_session()
+            if iid:
+                err(_(f"{why}: instance {iid} destroyed.", f"{why} : instance {iid} détruite."))
+            return
+        state.save_session(instance=iid, condemned=True)   # the guard keeps trying to destroy it
+    finally:
+        _restore_signals(old)
+    _start_watcher()   # after the restoration: it would inherit the ignored signals
+    raise StillBilled(_(f"{why}, and the destruction of instance {iid or '(unknown)'} is NOT confirmed: it may still be BILLED. "
+                        "Check https://cloud.vast.ai/instances/ now and destroy it there. gpuhop keeps trying in the background.",
+                        f"{why}, et la destruction de l'instance {iid or '(inconnue)'} n'est PAS confirmée : elle est peut-être encore FACTURÉE. "
+                        "Vérifie tout de suite sur https://cloud.vast.ai/instances/ et détruis-la là-bas. gpuhop continue d'essayer en arrière-plan."))
 
 
 def _launch(cfg, vast, p, choice, attempt, remote_cls, sleep, poll, measure, t0):
     boot = bootgen.boot_script(p, cfg)
     b64 = base64.b64encode(boot.encode()).decode()
-    iid = vast.create(choice["offer"], IMAGE, p["requirements"]["disk_gb"], f"{state.LABEL_PREFIX}{p['name']}", f"-p 22:22 -e GPUHOP_BOOT={b64}", ONSTART)
-    if not iid:
-        raise SshDown(_("Vast refused to create the instance: next machine.", "Vast a refusé de créer l'instance : machine suivante."))
-    ok(_(f"Instance {iid} created: billing has started.", f"Instance {iid} créée : la facturation a commencé."))
-    state.save_session(instance=iid, profile=p["name"], machine=choice["machine"], price=choice["price"], started=int(time.time()))
-    success = False
-    old_int = signal.getsignal(signal.SIGINT)
-
-    def on_int(*_a):
-        raise KeyboardInterrupt
-    signal.signal(signal.SIGINT, on_int)
+    iid = None
+    old = _set_signals(_on_stop_signal)   # before the creation: no moment when a closed terminal can leave a machine behind
     try:
+        iid = vast.create(choice["offer"], IMAGE, p["requirements"]["disk_gb"], f"{state.LABEL_PREFIX}{p['name']}", f"-p 22:22 -e GPUHOP_BOOT={b64}", ONSTART)
+        if not iid:
+            iid = _find_created(vast, sleep)
+        if not iid:
+            raise SshDown(_("Vast refused to create the instance: next machine.", "Vast a refusé de créer l'instance : machine suivante."))
+        state.save_session(instance=iid, profile=p["name"], machine=choice["machine"], price=choice["price"], started=int(time.time()))
+        _start_watcher()   # from now on: if this process is killed, the watcher destroys the machine
+        ok(_(f"Instance {iid} created: billing has started.", f"Instance {iid} créée : la facturation a commencé."))
         ip, port = _wait_running(vast, iid, sleep, poll)
         remote = remote_cls(ip, port)
         _wait_ssh(remote, sleep)
@@ -136,20 +204,16 @@ def _launch(cfg, vast, p, choice, attempt, remote_cls, sleep, poll, measure, t0)
         state.mark_ready()
         state.save_session(instance=iid, profile=p["name"], machine=choice["machine"], price=choice["price"],
                            started=int(time.time()), ip=ip, port=port, ready=True)
-        _start_watcher()
-        success = True
+        _start_watcher()   # no-op if it is already running
         ok(_(f"Ready in {fmt_minutes((time.time() - t0) / 60)}. OpenAI-compatible API: http://127.0.0.1:{cfg['local_port']}/v1   (Anthropic API: /v1/messages)",
              f"Prêt en {fmt_minutes((time.time() - t0) / 60)}. API compatible OpenAI : http://127.0.0.1:{cfg['local_port']}/v1   (API Anthropic : /v1/messages)"))
         print(_(f"   Auto-stop after {cfg['idle_minutes']} min without use. Stop now: gpuhop down", f"   Arrêt automatique après {cfg['idle_minutes']} min sans usage. Arrêter maintenant : gpuhop down"))
         return dict(instance=iid, **choice)
     except BaseException as e:
-        if not success:
-            tunnel.stop()
-            _destroy(vast, iid, _("Start failed", "Échec du démarrage") if not isinstance(e, KeyboardInterrupt) else _("Interrupted", "Interrompu"))
-            state.clear_session()
+        _clean_up(vast, iid, _("Interrupted", "Interrompu") if isinstance(e, KeyboardInterrupt) else _("Start failed", "Échec du démarrage"), sleep)
         raise
     finally:
-        signal.signal(signal.SIGINT, old_int)
+        _restore_signals(old)
 
 
 def _wait_running(vast, iid, sleep, poll):
@@ -372,6 +436,9 @@ def down(vast=None, yes=False, everything=False):
     ids = {i["id"] for i in insts}
     left = [i for i in vast.instances() if i["id"] in ids]
     if left:
+        if state.own(left):
+            state.save_session(condemned=True)   # the guard keeps trying
+            _start_watcher()
         err(_(f"{len(left)} instance(s) still listed: check https://cloud.vast.ai/instances/", f"{len(left)} instance(s) encore listée(s) : vérifie sur https://cloud.vast.ai/instances/"))
         return 2
     ok(_("Destroyed. Nothing is billed any more.", "Détruit. Plus rien n'est facturé."))

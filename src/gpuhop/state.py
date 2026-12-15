@@ -25,7 +25,7 @@ def session():
 
 
 def clear_session():
-    for n in ("session.json", "ready_at", "garde-failures"):
+    for n in ("session.json", "ready_at", "guard-failures"):
         try:
             _f(n).unlink()
         except OSError:

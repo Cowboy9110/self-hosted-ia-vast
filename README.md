@@ -25,7 +25,7 @@ Then, while it runs: **`gpuhop claude`** (coding assistant in your terminal, 100
 
 | Profile | Model | Engine | GPU memory | Good for |
 |---|---|---|---|---|
-| `uncensored-code` | Qwen4 35B-A3B *abliterated*, Q6_K, 128k context | Ollama | 38 GB | fast coding agent, 100 % on the GPU (~150-185 tok/s measured on an RTX 6000 Ada) |
+| `uncensored-code` | Qwen4 35B-A3B *abliterated*, Q6_K, 128k context | Ollama | 38 GB | fast coding agent, 100 % on the GPU (measured on an RTX 6000 Ada: ~185 tok/s on a short prompt, ~145 at 13-53k tokens of context, ~100 at 65k) |
 | `uncensored-xl` / `-xl-q3` | MiniMax-M2.7 *abliterated*, Q4_K_M / Q3_K_M | llama.cpp | 46 GB + lots of RAM | the strongest, slower (non-commercial licence) |
 | `code`, `chat`, `big` | Apache-2.0 models, no modification | llama.cpp | 24-40 GB | the neutral choice |
 
@@ -65,7 +65,7 @@ Full guide: **[docs/CUSTOMIZE.md](docs/CUSTOMIZE.md)**. Ready-made profiles: see
 | Problem | What gpuhop does |
 |---|---|
 | "I forgot to stop it" | Destroys the machine after **15 min idle** (configurable), after **12 h at most**, and if it stops answering. A long answer still being generated is never cut. |
-| "It cost more than expected" | A **hard hourly cap**, disk included. One machine at a time. Failed start = machine destroyed. Machines of your account that gpuhop did not create are never touched. |
+| "It cost more than expected" | A **hard hourly cap**, disk included. One machine at a time. Failed or interrupted start (terminal closed included) = machine destroyed, and checked. Machines of your account that gpuhop did not create are never touched. |
 | "The machine was not what the ad said" | Before downloading anything, it measures **on the machine**: RAM really available, free VRAM, cores, disk, PCIe, RAM bandwidth. Not conforming → destroyed, next one tried. |
 | "I do not trust a rented machine" | Dedicated SSH key, tunnel bound to `127.0.0.1`, no secret ever sent to the machine, its answers parsed strictly and never executed. No telemetry. See [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md). |
 

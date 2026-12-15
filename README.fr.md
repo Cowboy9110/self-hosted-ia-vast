@@ -25,7 +25,7 @@ Puis, pendant qu'il tourne : **`gpuhop claude`** (assistant de code dans ton ter
 
 | Profil | Modèle | Moteur | Mémoire GPU | Pour |
 |---|---|---|---|---|
-| `uncensored-code` | Qwen4 35B-A3B *abliterated*, Q6_K, contexte 128k | Ollama | 38 Go | agent de code rapide, 100 % sur le GPU (~150-185 tok/s mesurés sur une RTX 6000 Ada) |
+| `uncensored-code` | Qwen4 35B-A3B *abliterated*, Q6_K, contexte 128k | Ollama | 38 Go | agent de code rapide, 100 % sur le GPU (mesuré sur une RTX 6000 Ada : ~185 tok/s sur un prompt court, ~145 entre 13 et 53k tokens de contexte, ~100 à 65k) |
 | `uncensored-xl` / `-xl-q3` | MiniMax-M2.7 *abliterated*, Q4_K_M / Q3_K_M | llama.cpp | 46 Go + beaucoup de RAM | le plus fort, plus lent (licence non commerciale) |
 | `code`, `chat`, `big` | Modèles Apache-2.0, non modifiés | llama.cpp | 24-40 Go | le choix neutre |
 
@@ -65,7 +65,7 @@ Guide complet : **[docs/CUSTOMIZE.fr.md](docs/CUSTOMIZE.fr.md)**. Profils prêts
 | Problème | Ce que fait gpuhop |
 |---|---|
 | « J'ai oublié de l'arrêter » | Détruit la machine après **15 min d'inactivité** (réglable), au bout de **12 h maximum**, et si elle ne répond plus. Une longue réponse en cours n'est jamais coupée. |
-| « Ça a coûté plus que prévu » | Un **plafond horaire strict**, disque compris. Une seule machine à la fois. Démarrage raté = machine détruite. Les machines de ton compte que gpuhop n'a pas créées ne sont jamais touchées. |
+| « Ça a coûté plus que prévu » | Un **plafond horaire strict**, disque compris. Une seule machine à la fois. Démarrage raté ou interrompu (terminal fermé compris) = machine détruite, avec vérification. Les machines de ton compte que gpuhop n'a pas créées ne sont jamais touchées. |
 | « La machine n'était pas celle de l'annonce » | Avant tout téléchargement, il mesure **sur la machine** : RAM réellement disponible, VRAM libre, cœurs, disque, PCIe, bande passante RAM. Non conforme → détruite, la suivante est essayée. |
 | « Je ne fais pas confiance à une machine louée » | Clé SSH dédiée, tunnel limité à `127.0.0.1`, aucun secret envoyé à la machine, ses réponses lues strictement et jamais exécutées. Aucune télémétrie. Voir [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md). |
 

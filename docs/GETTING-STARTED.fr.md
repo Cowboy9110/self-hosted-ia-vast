@@ -28,9 +28,10 @@ Il te faut Python 3.9+ et `ssh` (`python3 --version`, `ssh -V`).
    (pas de pipx ? `curl -fsSL https://raw.githubusercontent.com/Cowboy9110/self-hosted-ia-vast/main/install.sh | sh`). Vérifie : `gpuhop --version`.
 2. **Configurer** : `gpuhop init` : colle la clé API (rien ne s'affiche) et le prix horaire maximum (ex. `0.8`).
 3. **Démarrer** : `gpuhop up`, choisis un profil par son numéro (`code` est un bon premier choix), confirme. Attends environ 6 minutes.
-   Garde le terminal ouvert (Ctrl-C détruit la machine et arrête la facturation). Quand tu vois `Prêt … http://127.0.0.1:8321/v1`, ça marche.
+   Garde le terminal ouvert (Ctrl-C, ou le fermer, détruit la machine et arrête la facturation). Quand tu vois `Prêt … http://127.0.0.1:8321/v1`, ça marche.
 4. **L'utiliser** depuis tes outils : voir *Brancher tes outils* plus bas.
 5. **Arrêter** : `gpuhop down` (automatique après 15 min sans usage).
+6. **Recommandé, une fois** : `gpuhop install-timer` : l'arrêt automatique marche alors aussi après un redémarrage de ton PC.
 
 ## B. Étapes sur le VPS, puis sur ton PC
 
@@ -84,6 +85,7 @@ Démarrer et arrêter le GPU se fait toujours avec `gpuhop up` / `gpuhop down`.
 | `Vast.ai a refusé la clé` | recopie la clé depuis https://cloud.vast.ai/account/ , relance `gpuhop init` |
 | *Aucune machine sous ton plafond* | réessaie dans quelques minutes, ou `gpuhop up --max-price 1.0` (jamais au-dessus du plafond des réglages) |
 | *Machine non conforme à l'annonce* | normal : elle a été détruite et une autre est essayée (2 max). Rien ne reste en route |
+| *la destruction … n'est PAS confirmée* | Vast n'a pas confirmé : ouvre https://cloud.vast.ai/instances/ et détruis-la là-bas. gpuhop réessaie toutes les 2 minutes |
 | Un doute sur la facturation | `gpuhop status`, ou https://cloud.vast.ai/instances/ |
 | Autre chose | `gpuhop doctor`, puis ouvre un ticket avec la sortie de `gpuhop report` (aucun secret dedans) |
 

@@ -4,6 +4,7 @@
   3. no request to the model for `idle_minutes` AND the GPU idle -> destroyed
      (a long answer still being generated keeps the GPU busy: it is never cut)
   4. the machine does not answer for ~10 min in a row -> destroyed
+  5. `up` was killed before the model was ready, or a destruction was not confirmed -> destroyed, retried until it works
 No instance left -> the tunnel is closed."""
 import fcntl
 import os
@@ -33,17 +34,24 @@ def check(cfg, vast, remote_cls=Remote, dry_run=False, now=None):
         state.log("guard.log", f"{time.strftime('%F %T')} AUTO-STOP: {why}")
         if dry_run:
             return f"would-destroy: {why}"
-        for i in insts:
-            vast.destroy(i["id"])
+        refused = [i["id"] for i in insts if not vast.destroy(i["id"])]
         tunnel.stop()
+        if refused:   # still billed: remember it, the next check tries again
+            state.save_session(**dict(state.session(), condemned=True))
+            state.log("guard.log", f"{time.strftime('%F %T')} destruction refused by Vast: {refused}, will retry")
+            return f"destroy-failed: {why}"
         state.clear_session()
         return f"destroyed: {why}"
 
+    sess = state.session()
+    if sess.get("condemned"):
+        return cut("destruction to finish")
+    if sess.get("instance") and not sess.get("ready") and sess["instance"] in [i["id"] for i in insts]:
+        return cut("start interrupted")   # `up` is not running any more (see busy above) and never finished
     if inst.get("actual_status") != "running":
         return cut(f"instance {inst.get('actual_status')} for {age_min} min") if age_min >= 20 else "starting"
     if age_min >= cfg["max_session_hours"] * 60:
         return cut(f"older than max_session_hours ({cfg['max_session_hours']} h)")
-    sess = state.session()
     ip, port = sess.get("ip"), sess.get("port")
     if not ip:
         return cut(f"never became ready after {age_min} min") if age_min >= 30 else "starting"
