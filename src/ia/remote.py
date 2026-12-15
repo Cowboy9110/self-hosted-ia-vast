@@ -1,4 +1,4 @@
-"""SSH access to the rented machine. The key is a dedicated one (created by `gpuhop init`, never your own),
+"""SSH access to the rented machine. The key is a dedicated one (created by `ia init`, never your own),
 the known_hosts file is thrown away for every new instance, and nothing but the public key ever goes to Vast."""
 import shlex
 

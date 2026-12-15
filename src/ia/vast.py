@@ -1,4 +1,4 @@
-"""Thin wrapper around the official `vastai` command-line tool (installed together with gpuhop).
+"""Thin wrapper around the official `vastai` command-line tool (installed together with ia).
 
 Why the CLI and not raw HTTP: its query language and output are the ones Vast documents and keeps stable.
 Two privacy details handled here: the API key is passed through the environment (never on the command line, where
@@ -11,11 +11,11 @@ import sys
 from pathlib import Path
 
 from . import config
-from .util import GpuhopError, _, run
+from .util import IaError, _, run
 
 
 # Variables that AI coding tools set in the processes they start. The Vast CLI puts the tool's name in its User-Agent;
-# we remove them so that nothing about how gpuhop was launched leaves the machine. The CLI's own registry is used too
+# we remove them so that nothing about how ia was launched leaves the machine. The CLI's own registry is used too
 # when it can be found; this list is the fallback.
 _AGENT_VARS = ("AI_AGENT", "CLAUDECODE", "CLAUDE_CODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CODEX_CI", "CURSOR_AGENT",
                "GEMINI_CLI", "OPENCODE", "AIDER", "CLINE", "GOOSE_TERMINAL", "AMP_HOME", "KIMI_CODE")
@@ -42,17 +42,17 @@ def _scrubbed_env():
 
 
 def find_cli():
-    """The `vastai` installed next to gpuhop (the version it was tested with) first, then the one on PATH."""
+    """The `vastai` installed next to ia (the version it was tested with) first, then the one on PATH."""
     here = Path(sys.executable).parent / "vastai"
     for cand in (str(here) if here.exists() else None, shutil.which("vastai")):
         if cand:
             return cand
-    raise GpuhopError(_("The `vastai` tool is missing. Reinstall with: pipx install --force gpuhop",
-                        "L'outil `vastai` est introuvable. Réinstalle avec : pipx install --force gpuhop"))
+    raise IaError(_("The `vastai` tool is missing. Reinstall with: pipx install --force git+https://github.com/Cowboy9110/self-hosted-ia-vast",
+                        "L'outil `vastai` est introuvable. Réinstalle avec : pipx install --force git+https://github.com/Cowboy9110/self-hosted-ia-vast"))
 
 
 class Vast:
-    """All the calls gpuhop makes to Vast.ai. Tests replace this class with a fake."""
+    """All the calls ia makes to Vast.ai. Tests replace this class with a fake."""
 
     def __init__(self):
         self.cli = find_cli()
@@ -61,11 +61,11 @@ class Vast:
     def _json(self, args, timeout=90):
         rc, out, err = run([self.cli, *args, "--raw"], timeout=timeout, env=self.env)
         if rc != 0 and not out.strip():
-            raise GpuhopError(_("Vast.ai error: ", "Erreur Vast.ai : ") + (err.strip().splitlines() or ["?"])[-1][:200])
+            raise IaError(_("Vast.ai error: ", "Erreur Vast.ai : ") + (err.strip().splitlines() or ["?"])[-1][:200])
         try:
             return json.loads(out)
         except ValueError:
-            raise GpuhopError(_("Unexpected answer from Vast.ai: ", "Réponse inattendue de Vast.ai : ") + out.strip()[:200])
+            raise IaError(_("Unexpected answer from Vast.ai: ", "Réponse inattendue de Vast.ai : ") + out.strip()[:200])
 
     def search(self, query, storage_gb):
         return self._json(["search", "offers", query, "--storage", str(storage_gb), "-o", "dph_total"])

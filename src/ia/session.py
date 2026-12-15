@@ -13,10 +13,10 @@ import time
 
 from . import bootgen, chooser, config, machine, profiles, state, tunnel
 from .remote import FACADE_PORT, Remote
-from .util import GpuhopError, _, fmt_minutes, info, ok, paint, run, warn, err
+from .util import IaError, _, fmt_minutes, info, ok, paint, run, warn, err
 
 IMAGE = "nvidia/cuda:12.4.1-base-ubuntu22.04"   # small (~80 MB): no multi-GB image to extract before anything starts
-ONSTART = 'printf "%s" "$GPUHOP_BOOT" | base64 -d > /root/gpuhop-boot.sh; bash /root/gpuhop-boot.sh'
+ONSTART = 'printf "%s" "$IA_BOOT" | base64 -d > /root/ia-boot.sh; bash /root/ia-boot.sh'
 MAX_MACHINES = 2
 
 
@@ -32,7 +32,7 @@ class SshDown(Exception):
     pass
 
 
-class StillBilled(GpuhopError):
+class StillBilled(IaError):
     """A machine could not be confirmed destroyed: no other one may be rented."""
 
 
@@ -80,8 +80,8 @@ def up(cfg, profile_name, *, yes=False, vast=None, remote_cls=Remote, measure=Fa
     existing = state.own(vast.instances())
     if existing:
         ids = ", ".join(str(i["id"]) for i in existing)
-        raise GpuhopError(_(f"An instance is already running on your account ({ids}). `gpuhop status` shows it, `gpuhop down` destroys it.",
-                            f"Une instance tourne déjà sur ton compte ({ids}). `gpuhop status` l'affiche, `gpuhop down` la détruit."))
+        raise IaError(_(f"An instance is already running on your account ({ids}). `ia status` shows it, `ia down` destroys it.",
+                            f"Une instance tourne déjà sur ton compte ({ids}). `ia status` l'affiche, `ia down` la détruit."))
     t0 = time.time()
     state.stop_flag(False)
     state.busy(True)
@@ -89,10 +89,10 @@ def up(cfg, profile_name, *, yes=False, vast=None, remote_cls=Remote, measure=Fa
     try:
         while True:
             if state.stop_flag():
-                raise GpuhopError(_("Stop requested: nothing launched.", "Arrêt demandé : rien n'est lancé."))
+                raise IaError(_("Stop requested: nothing launched.", "Arrêt demandé : rien n'est lancé."))
             attempt += 1
             if attempt > MAX_MACHINES:
-                raise GpuhopError(_(f"{MAX_MACHINES} machines tried without success: giving up (nothing is left running).",
+                raise IaError(_(f"{MAX_MACHINES} machines tried without success: giving up (nothing is left running).",
                                     f"{MAX_MACHINES} machines essayées sans succès : abandon (rien ne reste facturé)."))
             info(_(f"Profile '{cur['name']}' (try {attempt}): best value under ${cap}/h, wait ≤ {cur['requirements']['max_wait_min']} min",
                    f"Profil « {cur['name']} » (essai {attempt}) : meilleur rapport qualité/prix sous {cap} $/h, attente ≤ {cur['requirements']['max_wait_min']} min"))
@@ -102,7 +102,7 @@ def up(cfg, profile_name, *, yes=False, vast=None, remote_cls=Remote, measure=Fa
                 cur = profiles.get(cur["fallback"])
                 continue
             if choice is None:
-                raise GpuhopError(_("No machine matches under your price cap right now. Try again in a few minutes, or raise `max_price_per_hour`.",
+                raise IaError(_("No machine matches under your price cap right now. Try again in a few minutes, or raise `max_price_per_hour`.",
                                     "Aucune machine conforme sous ton plafond pour le moment. Réessaie dans quelques minutes, ou relève `max_price_per_hour`."))
             print("  → " + describe(choice, cur))
             print("  ⏱  " + _(f"Estimated wait: ~{fmt_minutes(choice['total_min'])} before ready ({choice['wait_min']} min of it to download {cur['size_gb']} GB)",
@@ -120,8 +120,8 @@ def up(cfg, profile_name, *, yes=False, vast=None, remote_cls=Remote, measure=Fa
 
 
 def _destroy_confirmed(vast, ids, sleep, tries=6):
-    """Destroy `ids` and every other gpuhop instance, then check Vast's own list. True only when nothing is left.
-    `up` refuses to start when a gpuhop instance exists, so any one found here was created by this very start (including
+    """Destroy `ids` and every other ia instance, then check Vast's own list. True only when nothing is left.
+    `up` refuses to start when an ia instance exists, so any one found here was created by this very start (including
     one whose creation answer was lost)."""
     todo = {i for i in ids if i}
     clean = 0
@@ -167,9 +167,9 @@ def _clean_up(vast, iid, why, sleep):
         _restore_signals(old)
     _start_watcher()   # after the restoration: it would inherit the ignored signals
     raise StillBilled(_(f"{why}, and the destruction of instance {iid or '(unknown)'} is NOT confirmed: it may still be BILLED. "
-                        "Check https://cloud.vast.ai/instances/ now and destroy it there. gpuhop keeps trying in the background.",
+                        "Check https://cloud.vast.ai/instances/ now and destroy it there. ia keeps trying in the background.",
                         f"{why}, et la destruction de l'instance {iid or '(inconnue)'} n'est PAS confirmée : elle est peut-être encore FACTURÉE. "
-                        "Vérifie tout de suite sur https://cloud.vast.ai/instances/ et détruis-la là-bas. gpuhop continue d'essayer en arrière-plan."))
+                        "Vérifie tout de suite sur https://cloud.vast.ai/instances/ et détruis-la là-bas. ia continue d'essayer en arrière-plan."))
 
 
 def _launch(cfg, vast, p, choice, attempt, remote_cls, sleep, poll, measure, t0):
@@ -178,7 +178,7 @@ def _launch(cfg, vast, p, choice, attempt, remote_cls, sleep, poll, measure, t0)
     iid = None
     old = _set_signals(_on_stop_signal)   # before the creation: no moment when a closed terminal can leave a machine behind
     try:
-        iid = vast.create(choice["offer"], IMAGE, p["requirements"]["disk_gb"], f"{state.LABEL_PREFIX}{p['name']}", f"-p 22:22 -e GPUHOP_BOOT={b64}", ONSTART)
+        iid = vast.create(choice["offer"], IMAGE, p["requirements"]["disk_gb"], f"{state.LABEL_PREFIX}{p['name']}", f"-p 22:22 -e IA_BOOT={b64}", ONSTART)
         if not iid:
             iid = _find_created(vast, sleep)
         if not iid:
@@ -207,7 +207,7 @@ def _launch(cfg, vast, p, choice, attempt, remote_cls, sleep, poll, measure, t0)
         _start_watcher()   # no-op if it is already running
         ok(_(f"Ready in {fmt_minutes((time.time() - t0) / 60)}. OpenAI-compatible API: http://127.0.0.1:{cfg['local_port']}/v1   (Anthropic API: /v1/messages)",
              f"Prêt en {fmt_minutes((time.time() - t0) / 60)}. API compatible OpenAI : http://127.0.0.1:{cfg['local_port']}/v1   (API Anthropic : /v1/messages)"))
-        print(_(f"   Auto-stop after {cfg['idle_minutes']} min without use. Stop now: gpuhop down", f"   Arrêt automatique après {cfg['idle_minutes']} min sans usage. Arrêter maintenant : gpuhop down"))
+        print(_(f"   Auto-stop after {cfg['idle_minutes']} min without use. Stop now: ia down", f"   Arrêt automatique après {cfg['idle_minutes']} min sans usage. Arrêter maintenant : ia down"))
         return dict(instance=iid, **choice)
     except BaseException as e:
         _clean_up(vast, iid, _("Interrupted", "Interrompu") if isinstance(e, KeyboardInterrupt) else _("Start failed", "Échec du démarrage"), sleep)
@@ -220,7 +220,7 @@ def _wait_running(vast, iid, sleep, poll):
     t = time.time()
     while time.time() - t < 900:   # a slow machine is not abandoned here: starting over costs more than waiting
         if state.stop_flag():
-            raise GpuhopError(_("Stop requested.", "Arrêt demandé."))
+            raise IaError(_("Stop requested.", "Arrêt demandé."))
         d = vast.instance(iid) or {}
         port = ((d.get("ports") or {}).get("22/tcp") or [{}])[0].get("HostPort")
         st = d.get("actual_status")
@@ -275,8 +275,8 @@ def _wait_download(remote, p, attempt, sleep):
             ok(_("Model downloaded and verified (sha256).", "Modèle téléchargé et vérifié (sha256)."))
             return
         if remote.run("test -f /workspace/dl/FAIL")[0] == 0:
-            raise GpuhopError(_("Download failed (checksum or network). Log on the machine: /var/log/gpuhop/download.log",
-                                "Téléchargement en échec (empreinte ou réseau). Journal sur la machine : /var/log/gpuhop/download.log"))
+            raise IaError(_("Download failed (checksum or network). Log on the machine: /var/log/ia/download.log",
+                                "Téléchargement en échec (empreinte ou réseau). Journal sur la machine : /var/log/ia/download.log"))
         rc, out, _e = remote.run("du -sc -B1 /workspace/models 2>/dev/null | tail -1 | cut -f1")
         o = int(out.strip()) if out.strip().isdigit() else 0
         now = time.time()
@@ -292,7 +292,7 @@ def _wait_download(remote, p, attempt, sleep):
         if i % 5 == 0:
             info(f"{o / 1e9:.0f} / {p['size_gb']:.0f} GB")
         sleep(3)
-    raise GpuhopError(_("Download not finished in time.", "Téléchargement non terminé dans le temps imparti."))
+    raise IaError(_("Download not finished in time.", "Téléchargement non terminé dans le temps imparti."))
 
 
 def _start_engine(remote, p, cfg, sleep):
@@ -300,7 +300,7 @@ def _start_engine(remote, p, cfg, sleep):
         if remote.run("test -f /workspace/dl/LLAMA_OK")[0] == 0:
             break
         if remote.run("test -f /workspace/dl/LLAMA_FAIL")[0] == 0:
-            raise GpuhopError(_(f"{p['engine']} could not be installed on the machine.", f"{p['engine']} n'a pas pu être installé sur la machine."))
+            raise IaError(_(f"{p['engine']} could not be installed on the machine.", f"{p['engine']} n'a pas pu être installé sur la machine."))
         sleep(3)
     rc, out, _e = remote.run("nproc")
     nt = min(int(out.strip() or 8), 24) if out.strip().isdigit() else 8
@@ -314,13 +314,13 @@ def _start_engine(remote, p, cfg, sleep):
         remote.run("cat > /workspace/Modelfile", stdin=bootgen.modelfile(p))
         rc, out, _e = remote.run(bootgen.ollama_create(p), timeout=1800)
         if rc != 0:
-            raise GpuhopError(_("`ollama create` failed: ", "`ollama create` a échoué : ") + out[-300:])
+            raise IaError(_("`ollama create` failed: ", "`ollama create` a échoué : ") + out[-300:])
         remote.run(f"curl -s -m 1500 127.0.0.1:{bootgen.ENGINE_PORT}/api/generate -d " + shlex.quote(json.dumps({"model": p["model"]["alias"], "keep_alive": -1})), timeout=1600)
-        _wait_up(remote, proc, f"curl -s -m 3 127.0.0.1:{bootgen.ENGINE_PORT}/api/ps", p["model"]["alias"], 300, sleep, _("The model did not load in VRAM.", "Le modèle ne s'est pas chargé en VRAM."))
+        _wait_up(remote, proc, f"curl -s -m 3 127.0.0.1:{bootgen.ENGINE_PORT}/api/ps", f'"name":"{p["model"]["alias"]}', 300, sleep, _("The model did not load in VRAM.", "Le modèle ne s'est pas chargé en VRAM."))
     else:
         _wait_up(remote, proc, f"curl -s -m 3 127.0.0.1:{bootgen.ENGINE_PORT}/health", '"ok"', 1080, sleep, _("The model server did not answer within 18 min.", "Le serveur de modèle ne répond pas après 18 min."))
     ok(_(f"Model server ready (loaded in {time.time() - t:.0f}s).", f"Serveur de modèle prêt (chargé en {time.time() - t:.0f} s)."))
-    remote.run("cat > /workspace/gpuhop-nginx.conf", stdin=bootgen.NGINX_CONF)
+    remote.run("cat > /workspace/ia-nginx.conf", stdin=bootgen.NGINX_CONF)
     remote.run(bootgen.START_FACADE)
 
 
@@ -331,10 +331,10 @@ def _wait_up(remote, proc, probe, needle, limit_s, sleep, timeout_msg):
         if needle in out.replace(" ", ""):
             return
         if remote.run(f"pgrep -x {proc} >/dev/null")[0] != 0:
-            tail = remote.run("tail -15 /var/log/gpuhop/server.log")[1]
-            raise GpuhopError(_("The model server stopped. Last log lines:\n", "Le serveur de modèle s'est arrêté. Dernières lignes :\n") + tail)
+            tail = remote.run("tail -15 /var/log/ia/server.log")[1]
+            raise IaError(_("The model server stopped. Last log lines:\n", "Le serveur de modèle s'est arrêté. Dernières lignes :\n") + tail)
         sleep(3)
-    raise GpuhopError(timeout_msg)
+    raise IaError(timeout_msg)
 
 
 def _http(port, path, body=None, timeout=900):
@@ -367,7 +367,7 @@ def _tool_test(cfg, p):
         ok(_("Tool calls work (call + result).", "Les appels d'outils fonctionnent (appel + résultat)."))
     except Exception as e:
         if mode == "require":
-            raise GpuhopError(_(f"Tool-call test failed: {e}", f"Test d'appel d'outil en échec : {e}"))
+            raise IaError(_(f"Tool-call test failed: {e}", f"Test d'appel d'outil en échec : {e}"))
         warn(_(f"Tool-call test failed ({e}). The model answers, but coding assistants may not work with it.",
                f"Test d'appel d'outil en échec ({e}). Le modèle répond, mais les assistants de code risquent de ne pas fonctionner."))
 
@@ -404,12 +404,12 @@ def _measure(cfg, p, remote, choice, t0):
 
 def _start_watcher():
     """Detached watcher: checks every 2 minutes that the instance is still useful, and destroys it when it is not."""
-    subprocess.Popen([sys.executable, "-m", "gpuhop", "watch"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    subprocess.Popen([sys.executable, "-m", "ia", "watch"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def down(vast=None, yes=False, everything=False):
-    """Destroy gpuhop's instance(s). Other instances of your Vast.ai account are left alone unless `everything`."""
+    """Destroy ia's instance(s). Other instances of your Vast.ai account are left alone unless `everything`."""
     from .vast import Vast
     vast = vast or Vast()
     state.stop_flag(True)   # tells any `up` in progress to stop; cleared by the next `up`
@@ -419,10 +419,10 @@ def down(vast=None, yes=False, everything=False):
     if not insts:
         tunnel.stop()
         state.clear_session()
-        print(_("No gpuhop machine on your account: nothing to destroy.", "Aucune machine gpuhop sur le compte : rien à détruire."))
+        print(_("No ia machine on your account: nothing to destroy.", "Aucune machine ia sur le compte : rien à détruire."))
         if foreign:
-            print(_(f"({foreign} other instance(s) of your Vast.ai account were left alone; `gpuhop down --all` destroys them too.)",
-                    f"({foreign} autre(s) instance(s) de ton compte Vast.ai laissée(s) intacte(s) ; `gpuhop down --all` les détruit aussi.)"))
+            print(_(f"({foreign} other instance(s) of your Vast.ai account were left alone; `ia down --all` destroys them too.)",
+                    f"({foreign} autre(s) instance(s) de ton compte Vast.ai laissée(s) intacte(s) ; `ia down --all` les détruit aussi.)"))
         return 0
     for i in insts:
         print(f"   {i['id']}  {str(i.get('gpu_name', '?')).replace(' ', '_')}  ${round(i.get('dph_total', 0), 3)}/h  {i.get('label') or '-'}")

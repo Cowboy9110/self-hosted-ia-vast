@@ -1,14 +1,14 @@
 #!/bin/bash
 # Run before every push: refuses to continue if the tree contains a secret, personal data or a private path.
 # Personal terms (your name, domains, IPs, host names…) live OUTSIDE the repository, one per line, in
-#   ${GPUHOP_DENYLIST:-$HOME/.config/gpuhop-publication/denylist.txt}
+#   ${IA_DENYLIST:-$HOME/.config/ia-publication/denylist.txt}
 # `--selftest` plants fake leaks in a temporary copy and checks that every one of them is caught.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 if [ "${1:-}" = "--selftest" ]; then
   T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
   cp -r "$ROOT/." "$T/"; rm -rf "$T/.git"
-  first=$(grep -vE '^(#|$)' "${GPUHOP_DENYLIST:-$HOME/.config/gpuhop-publication/denylist.txt}" | head -1)
+  first=$(grep -vE '^(#|$)' "${IA_DENYLIST:-$HOME/.config/ia-publication/denylist.txt}" | head -1)
   printf 'x = "%s"\nkey = "hf_%s"\npath = "/home/someone/x"\n# Co-Authored-By: someone\n%s %s %s\n' \
     "$first" "$(printf 'a%.0s' $(seq 1 34))" '-----BEGIN' 'OPENSSH PRIVATE' 'KEY-----' > "$T/leak.txt"
   out=$(bash "$T/scripts/check-publication.sh" 2>&1); rc=$?
@@ -17,7 +17,7 @@ if [ "${1:-}" = "--selftest" ]; then
   echo "✘ selftest FAILED: the checker did not catch planted leaks"; printf '%s\n' "$out"; exit 1
 fi
 cd "$ROOT" || exit 2
-DENY="${GPUHOP_DENYLIST:-$HOME/.config/gpuhop-publication/denylist.txt}"
+DENY="${IA_DENYLIST:-$HOME/.config/ia-publication/denylist.txt}"
 bad=0
 say() { printf '✘ %s\n' "$*"; bad=1; }
 G=(-rI --exclude-dir=.git --exclude-dir=__pycache__ --exclude=check-publication.sh)

@@ -75,10 +75,10 @@ def log(name, line):
         pass
 
 
-LABEL_PREFIX = "gpuhop-"
+LABEL_PREFIX = "self-hosted-ia-"   # long on purpose: a short `ia-` could match machines rented by other scripts
 
 
 def own(instances):
-    """Only the instances gpuhop created (label `gpuhop-<profile>`). Anything else on the Vast.ai account is never
+    """Only the instances ia created (label `self-hosted-ia-<profile>`). Anything else on the Vast.ai account is never
     touched: not counted, not stopped, not destroyed."""
     return [i for i in instances if str(i.get("label") or "").startswith(LABEL_PREFIX)]

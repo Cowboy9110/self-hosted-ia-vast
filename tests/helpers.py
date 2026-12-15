@@ -7,9 +7,9 @@ FIX = Path(__file__).parent / "fixtures"
 
 
 def temp_home():
-    d = tempfile.mkdtemp(prefix="gpuhop-test-")
-    os.environ["GPUHOP_HOME"] = d
-    from gpuhop import config
+    d = tempfile.mkdtemp(prefix="ia-test-")
+    os.environ["IA_HOME"] = d
+    from ia import config
     config.ensure_dirs()
     return d
 
@@ -19,7 +19,7 @@ def offers():
 
 
 class FakeVast:
-    """Stands in for gpuhop.vast.Vast: no network, records what would have cost money."""
+    """Stands in for ia.vast.Vast: no network, records what would have cost money."""
 
     def __init__(self, offers_list=None, create_ok=True):
         self.offers = offers_list if offers_list is not None else offers()
@@ -100,7 +100,7 @@ class FakeRemote:
         if "/api/version" in command:
             return 0, '{"version":"0.40.21"}', ""
         if "/api/ps" in command:
-            return 0, '{"models":[{"name":"gpuhop"}]}', ""
+            return 0, '{"models":[{"name":"ia"}]}', ""
         if "pgrep -x llama-server" in command:
             return 0, "", ""
         return 0, "", ""

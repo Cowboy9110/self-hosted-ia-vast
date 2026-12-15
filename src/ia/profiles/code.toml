@@ -2,7 +2,7 @@ description = "Coding assistant — Qwen3-Coder 30B-A3B (Apache-2.0), Q4_K_M, 64
 
 [model]
 main = "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf"
-alias = "gpuhop"
+alias = "ia"
 files = [
   { url = "https://huggingface.co/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/resolve/b17cb02dd882d5b6ab62fc777ad2995f19668350/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", sha256 = "fadc3e5f8d42bf7e894a785b05082e47daee4df26680389817e2093056f088ad", size_gb = 18.56 },
 ]

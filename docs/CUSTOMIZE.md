@@ -4,18 +4,18 @@ Everything personal lives in **two places**, and neither needs you to touch the 
 
 | What you want to change | Where | How |
 |---|---|---|
-| **The model** (which LLM runs) | a *profile* | `gpuhop profile new my-model --from code`, then edit the file |
+| **The model** (which LLM runs) | a *profile* | `ia profile new my-model --from code`, then edit the file |
 | **The machine** (GPU memory, RAM, disk, GPU brand, download speed…) | the same *profile*, `[requirements]` | same file |
-| **Your budget and habits** (price cap, idle time, port, language) | the *settings* | `gpuhop config` |
+| **Your budget and habits** (price cap, idle time, port, language) | the *settings* | `ia config` |
 | **Model behaviour** (context length, extra llama.cpp options) | the profile, `[server]` | same file |
 
-## Settings: `gpuhop config`
+## Settings: `ia config`
 
 ```
-gpuhop config                       # lists every setting with a one-line explanation
-gpuhop config idle_minutes 30       # change one
-gpuhop config max_price_per_hour 1  # the hard cap, in your currency
-gpuhop config currency EUR          # USD or EUR
+ia config                       # lists every setting with a one-line explanation
+ia config idle_minutes 30       # change one
+ia config max_price_per_hour 1  # the hard cap, in your currency
+ia config currency EUR          # USD or EUR
 ```
 | Setting | Default | Meaning |
 |---|---|---|
@@ -27,16 +27,16 @@ gpuhop config currency EUR          # USD or EUR
 | `language` | auto | `en` or `fr` |
 | `llama_cpp_tag` | b13171 | llama.cpp release installed on the rented machine |
 | `ollama_tag` | v0.40.21 | Ollama release installed on the machine (profiles with `engine = "ollama"`) |
-| `default_profile` | *(empty)* | profile started by a bare `gpuhop up` (empty = ask) |
-| `search_url` | *(empty)* | your SearXNG address: enables web search in `gpuhop claude` |
+| `default_profile` | *(empty)* | profile started by a bare `ia up` (empty = ask) |
+| `search_url` | *(empty)* | your SearXNG address: enables web search in `ia claude` |
 
 ## Your own profile: the model and the machine
 
 ```bash
-gpuhop profile new my-model --from code    # copies the 'code' profile to <config dir>/profiles/my-model.toml
-$EDITOR ~/.config/gpuhop/profiles/my-model.toml
-gpuhop estimate my-model                   # price and wait right now, rents nothing
-gpuhop up my-model
+ia profile new my-model --from code    # copies the 'code' profile to <config dir>/profiles/my-model.toml
+$EDITOR ~/.config/ia/profiles/my-model.toml
+ia estimate my-model                   # price and wait right now, rents nothing
+ia up my-model
 ```
 The file has three parts (full reference and how to find a model's URL and checksum: [PROFILES.md](PROFILES.md)):
 
@@ -59,12 +59,12 @@ gpus = ["RTX_4090", "RTX_3090"]    # only these cards (optional)
 ```
 Rule of thumb: `gpu_ram_gb` ≈ model file + about 2 GB per 16k tokens of context + 2 GB. Asking for more than you need
 shrinks the choice of machines and raises the price; asking for less than you need makes the model fail to load.
-gpuhop measures the real machine before downloading and replaces it if it does not match.
+`ia` measures the real machine before downloading and replaces it if it does not match.
 
 **`[server]` — how the model runs.** `context` (tokens), `tool_test`, extra `args` for llama-server (e.g. `--temp 0.7`).
 
 ## Several profiles
 
-Make as many as you like (`code-fast`, `chat-big`, `translate`…). `gpuhop profiles` lists them; `gpuhop up` shows a menu.
+Make as many as you like (`code-fast`, `chat-big`, `translate`…). `ia profiles` lists them; `ia up` shows a menu.
 A profile of yours with the same name as a shipped one replaces it. Your files are in your configuration folder, so
-updating gpuhop never overwrites them.
+updating `ia` never overwrites them.

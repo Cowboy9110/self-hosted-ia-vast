@@ -15,7 +15,7 @@ def set_language(code):
 def language():
     global _LANG
     if _LANG is None:
-        set_language(os.environ.get("GPUHOP_LANG") or os.environ.get("LC_ALL") or os.environ.get("LANG") or "en")
+        set_language(os.environ.get("IA_LANG") or os.environ.get("LC_ALL") or os.environ.get("LANG") or "en")
     return _LANG
 
 
@@ -55,7 +55,7 @@ def err(msg):
     _say(paint(31, "✘"), msg, sys.stderr)
 
 
-class GpuhopError(Exception):
+class IaError(Exception):
     """An error whose message is meant to be shown to the user as is (no traceback)."""
 
 

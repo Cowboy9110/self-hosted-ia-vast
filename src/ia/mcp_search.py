@@ -1,6 +1,6 @@
 """A tiny MCP server (stdio) that gives a coding assistant a `web_search` tool, backed by YOUR SearXNG instance.
 Why: Claude Code's own WebSearch tool only exists with Anthropic's API, so it is replaced by this one.
-The search engine URL comes from the `search_url` setting (passed in GPUHOP_SEARCH_URL); nothing else is contacted.
+The search engine URL comes from the `search_url` setting (passed in IA_SEARCH_URL); nothing else is contacted.
 No dependency, no telemetry. Results are untrusted web text: they are labelled as such for the model."""
 import json
 import os
@@ -26,7 +26,7 @@ TOOL = {
 
 
 def search_url():
-    u = os.environ.get("GPUHOP_SEARCH_URL", "").strip().rstrip("/")
+    u = os.environ.get("IA_SEARCH_URL", "").strip().rstrip("/")
     if not u.startswith(("http://", "https://")):
         return None
     return u + "/search"
@@ -71,7 +71,7 @@ def handle(req):
         return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": msg}}
     if m == "initialize":
         return ok({"protocolVersion": (req.get("params") or {}).get("protocolVersion", "2025-06-18"),
-                   "capabilities": {"tools": {}}, "serverInfo": {"name": "gpuhop-search", "version": "1.0"}})
+                   "capabilities": {"tools": {}}, "serverInfo": {"name": "ia-search", "version": "1.0"}})
     if m == "tools/list":
         return ok({"tools": [TOOL]})
     if m == "tools/call":

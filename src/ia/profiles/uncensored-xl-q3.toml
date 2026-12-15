@@ -1,10 +1,10 @@
 # FEATURED — MiniMax-M2.7 abliterated (Q3_K_M, 109 GB) split between GPU and RAM. NON-COMMERCIAL licence of the base model.
-# Needs a machine with lots of RAM: few offers qualify under a low price cap. Make your own variant with `gpuhop profile new NAME --from uncensored-xl-q3`.
+# Needs a machine with lots of RAM: few offers qualify under a low price cap. Make your own variant with `ia profile new NAME --from uncensored-xl-q3`.
 description = "MiniMax-M2.7 abliterated Q3_K_M (community), GPU + RAM, 128k context — slow but strong"
 
 [model]
 main = "MiniMax-M2.7-abliterated-Q3_K_M.gguf-00001-of-00003.gguf"
-alias = "gpuhop"
+alias = "ia"
 files = [
   { url = "https://huggingface.co/Youssofal/MiniMax-M2.7-Abliterated-Heretic-GGUF/resolve/0d6ea570689716128e83ab2a675bd453fae40fb9/MiniMax-M2.7-abliterated-Q3_K_M/MiniMax-M2.7-abliterated-Q3_K_M.gguf-00001-of-00003.gguf", sha256 = "c5464ff72ee9d5fa2e2bf8fdc20fa3a3c3fc7624195771c40b51c01a76bd2531", size_gb = 44.82 },
   { url = "https://huggingface.co/Youssofal/MiniMax-M2.7-Abliterated-Heretic-GGUF/resolve/0d6ea570689716128e83ab2a675bd453fae40fb9/MiniMax-M2.7-abliterated-Q3_K_M/MiniMax-M2.7-abliterated-Q3_K_M.gguf-00002-of-00003.gguf", sha256 = "e093470d39ce4081b19fa51dc1f44e1eb4c93278d0c25f86540b130411c18c24", size_gb = 44.77 },

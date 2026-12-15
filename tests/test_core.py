@@ -14,8 +14,8 @@ import helpers
 from helpers import FakeRemote, FakeVast
 
 HOME = helpers.temp_home()
-from gpuhop import bootgen, chooser, config, guard, machine, profiles, session, state, tunnel, util  # noqa: E402
-from gpuhop.util import GpuhopError  # noqa: E402
+from ia import bootgen, chooser, config, guard, machine, profiles, session, state, tunnel, util  # noqa: E402
+from ia.util import IaError  # noqa: E402
 
 CFG = dict(config.DEFAULTS, max_price_per_hour=0.80)
 
@@ -43,7 +43,7 @@ class Profiles(unittest.TestCase):
         base = open(os.path.join(os.path.dirname(profiles.__file__), "profiles", "code.toml")).read()
         for bad, why in ((base.replace("https://", "http://"), "https"), (base.replace('sha256 = "', 'sha256 = "00'), "sha256")):
             (d / "broken.toml").write_text(bad)
-            with self.assertRaises(GpuhopError) as cm:
+            with self.assertRaises(IaError) as cm:
                 profiles.load_all()
             self.assertIn(why, str(cm.exception))
         (d / "broken.toml").unlink()
@@ -115,10 +115,10 @@ class Machine(unittest.TestCase):
         self.assertFalse(ok)
 
     def test_hostile_output_is_ignored_not_executed(self):
-        evil = helpers.GOOD_PROBE + "$(touch /tmp/gpuhop-pwned)\nnproc=$(id)\n`id`\nvram_total_mib=999999;rm -rf /\n"
+        evil = helpers.GOOD_PROBE + "$(touch /tmp/ia-pwned)\nnproc=$(id)\n`id`\nvram_total_mib=999999;rm -rf /\n"
         ok, crit = machine.evaluate(profiles.get("code"), evil)
         self.assertTrue(ok)   # the garbage lines did not override anything
-        self.assertFalse(os.path.exists("/tmp/gpuhop-pwned"))
+        self.assertFalse(os.path.exists("/tmp/ia-pwned"))
         self.assertEqual(util.parse_probe("nproc=$(id)\nx=1;y"), {})
 
 
@@ -136,9 +136,9 @@ class Boot(unittest.TestCase):
 
     def test_server_command_quotes_user_arguments(self):
         p = profiles.get("code")
-        p = dict(p, server=dict(p["server"], args=["--x", "a b; touch /tmp/gpuhop-pwned2"]))
+        p = dict(p, server=dict(p["server"], args=["--x", "a b; touch /tmp/ia-pwned2"]))
         cmd = bootgen.server_command(p, 8)
-        self.assertIn("'a b; touch /tmp/gpuhop-pwned2'", cmd)
+        self.assertIn("'a b; touch /tmp/ia-pwned2'", cmd)
         self.assertIn("--jinja", cmd)
         self.assertIn("--host 127.0.0.1", cmd)   # never listens on a public interface
 
@@ -157,7 +157,7 @@ class Config(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
         self.assertEqual(config.read_api_key(), "secret-value")
         os.chmod(f, 0o644)
-        with self.assertRaises(GpuhopError):
+        with self.assertRaises(IaError):
             config.read_api_key()
         f.unlink()
 
@@ -167,7 +167,7 @@ class Config(unittest.TestCase):
             self.assertEqual(config.price_cap_usd(dict(CFG, max_price_per_hour=0.70, currency="EUR")), 0.757)
 
     def test_vast_environment_is_scrubbed_of_ai_agent_markers(self):
-        from gpuhop import vast
+        from ia import vast
         with mock.patch.dict(os.environ, {"CLAUDECODE": "1", "AI_AGENT": "x", "VAST_API_KEY": "k"}):
             env = vast._scrubbed_env()
         self.assertNotIn("CLAUDECODE", env)
@@ -202,14 +202,14 @@ class Up(UpBase):
         self.assertTrue(state.session()["ready"])
         self.m[0].assert_called_once()          # tunnel opened
         self.assertGreater(state.ready_at(), 0)
-        b64 = v.created[0]["env"].split("GPUHOP_BOOT=")[1]
+        b64 = v.created[0]["env"].split("IA_BOOT=")[1]
         self.assertNotIn("KEY", b64)            # only the boot script goes to the machine
-        self.assertEqual(v.created[0]["label"], "gpuhop-code")
+        self.assertEqual(v.created[0]["label"], "self-hosted-ia-code")
 
     def test_refuses_when_an_instance_already_runs(self):
         v = FakeVast()
-        v.live.append(dict(id=1, actual_status="running", label="gpuhop-code"))
-        with self.assertRaises(GpuhopError):
+        v.live.append(dict(id=1, actual_status="running", label="self-hosted-ia-code"))
+        with self.assertRaises(IaError):
             self.up(v)
         self.assertEqual(v.created, [])
 
@@ -233,7 +233,7 @@ class Up(UpBase):
     def test_gives_up_after_two_machines_and_leaves_nothing_running(self):
         v = FakeVast()
         FakeRemote.probe = helpers.GOOD_PROBE.replace("vram_used_mib=3", "vram_used_mib=22000")
-        with self.assertRaises(GpuhopError):
+        with self.assertRaises(IaError):
             self.up(v)
         self.assertEqual(len(v.created), 2)
         self.assertEqual(v.live, [])
@@ -255,7 +255,7 @@ class Up(UpBase):
 
     def test_creation_refused_by_vast_moves_to_next_machine(self):
         v = FakeVast(create_ok=False)
-        with self.assertRaises(GpuhopError):
+        with self.assertRaises(IaError):
             self.up(v)
         self.assertEqual(v.live, [])
 
@@ -286,7 +286,7 @@ class Up(UpBase):
                         return 1, "", ""
                     return 0, "", ""
                 run.side_effect = r
-                with self.assertRaises(GpuhopError):
+                with self.assertRaises(IaError):
                     self.up(v)
         self.assertEqual(v.live, [])
         self.assertEqual(len(v.created), 2)   # the slow one was replaced once, then the second try also gave up
@@ -359,7 +359,7 @@ class Guard(unittest.TestCase):
             (config.state_dir() / n).unlink(missing_ok=True)
         self.now = 1_000_000_000
         self.v = FakeVast()
-        self.v.live = [dict(id=7, actual_status="running", start_date=self.now - 3 * 3600, label="gpuhop-code")]
+        self.v.live = [dict(id=7, actual_status="running", start_date=self.now - 3 * 3600, label="self-hosted-ia-code")]
         state.save_session(instance=7, profile="code", ip="203.0.113.7", port=40022, ready=True)
         (config.state_dir() / "ready_at").write_text(str(self.now - 3 * 3600))
         self.tp = mock.patch.object(guard.tunnel, "stop")
@@ -445,7 +445,7 @@ class Guard(unittest.TestCase):
 class Down(unittest.TestCase):
     def test_down_destroys_everything_and_reports(self):
         v = FakeVast()
-        v.live = [dict(id=1, gpu_name="A", dph_total=0.3, label="gpuhop-code"), dict(id=2, gpu_name="B", dph_total=0.4, label="gpuhop-chat")]
+        v.live = [dict(id=1, gpu_name="A", dph_total=0.3, label="self-hosted-ia-code"), dict(id=2, gpu_name="B", dph_total=0.4, label="self-hosted-ia-chat")]
         with mock.patch.object(session.tunnel, "stop"):
             rc = session.down(v, yes=True)
         self.assertEqual(rc, 0)
@@ -455,7 +455,7 @@ class Down(unittest.TestCase):
 
 
 class ForeignInstances(unittest.TestCase):
-    """Other instances of the Vast.ai account (not created by gpuhop) must never be touched."""
+    """Other instances of the Vast.ai account (not created by ia) must never be touched."""
 
     def setUp(self):
         for n in ("session.json", "ready_at", "stop-requested", "busy.pid"):
@@ -468,9 +468,18 @@ class ForeignInstances(unittest.TestCase):
             self.assertEqual(guard.check(CFG, v, FakeRemote, now=10**9), "none")
         self.assertEqual(v.destroyed, [])
 
+    def test_a_label_starting_with_ia_is_not_ours(self):
+        v = FakeVast()
+        v.live = [dict(id=98, actual_status="running", start_date=0, gpu_name="Z", dph_total=1, label="ia-code")]
+        with mock.patch.object(session.tunnel, "stop"), mock.patch.object(guard.tunnel, "stop"):
+            self.assertEqual(guard.check(CFG, v, FakeRemote, now=10**9), "none")
+            session.down(v, yes=True)
+        self.assertEqual(v.destroyed, [])
+        state.stop_flag(False)
+
     def test_down_leaves_foreign_instances_unless_asked(self):
         v = FakeVast()
-        v.live = [dict(id=99, gpu_name="Z", dph_total=1, label="my-training-run"), dict(id=1, gpu_name="A", dph_total=0.3, label="gpuhop-code")]
+        v.live = [dict(id=99, gpu_name="Z", dph_total=1, label="my-training-run"), dict(id=1, gpu_name="A", dph_total=0.3, label="self-hosted-ia-code")]
         with mock.patch.object(session.tunnel, "stop"):
             session.down(v, yes=True)
         self.assertEqual(v.destroyed, [1])
@@ -507,9 +516,9 @@ class Engines(UpBase):
         self.assertIn("--temp", q["server"]["args"])
         self.assertLess(q["requirements"]["disk_gb"], profiles.get("uncensored-code")["requirements"]["disk_gb"])
         self.assertEqual(profiles.get("code", "ollama")["engine"], "ollama")
-        with self.assertRaises(GpuhopError):
+        with self.assertRaises(IaError):
             profiles.get("chat", "ollama")            # split model: Ollama cannot import it
-        with self.assertRaises(GpuhopError):
+        with self.assertRaises(IaError):
             profiles.get("code", "nope")
 
     def test_ollama_commands_and_boot_script(self):
@@ -524,14 +533,14 @@ class Engines(UpBase):
         mf = bootgen.modelfile(p)
         self.assertIn("FROM /workspace/models/", mf)
         self.assertIn("PARAMETER temperature 0.7", mf)
-        self.assertIn("ollama create gpuhop", bootgen.ollama_create(p))
+        self.assertIn("ollama create ia", bootgen.ollama_create(p))
         # llama.cpp profiles still install llama.cpp, not Ollama
         self.assertIn("llama-server", bootgen.boot_script(profiles.get("code"), cfg))
 
     def test_ollama_options_must_be_numbers(self):
         bad = dict(description="x", engine="ollama", model=dict(main="a.gguf", files=[dict(url="https://x/a.gguf", sha256="0" * 64, size_gb=1)]),
                    requirements=dict(gpu_ram_gb=8, disk_gb=20), server=dict(options={"temperature": "0.7; rm -rf /"}))
-        with self.assertRaises(GpuhopError):
+        with self.assertRaises(IaError):
             profiles._validate("bad", bad)
 
     def test_up_with_ollama_engine_runs_create_and_preload(self):
@@ -540,7 +549,7 @@ class Engines(UpBase):
         self.up(v, "uncensored-code")
         cmds = " | ".join(FakeRemote.instances[-1].commands)
         self.assertIn("ollama serve", cmds)
-        self.assertIn("ollama create gpuhop", cmds)
+        self.assertIn("ollama create ia", cmds)
         self.assertIn("keep_alive", cmds)
         self.assertTrue(state.session()["ready"])
         self.assertGreaterEqual(v.created[0]["disk"], 113)
@@ -548,9 +557,9 @@ class Engines(UpBase):
 
 class WebSearchAndClaude(unittest.TestCase):
     def test_mcp_protocol_and_search_formatting(self):
-        from gpuhop import mcp_search
+        from ia import mcp_search
         r = mcp_search.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
-        self.assertEqual(r["result"]["serverInfo"]["name"], "gpuhop-search")
+        self.assertEqual(r["result"]["serverInfo"]["name"], "ia-search")
         self.assertIsNone(mcp_search.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
         self.assertEqual(mcp_search.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"][0]["name"], "web_search")
         self.assertIn("error", mcp_search.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "other"}}))
@@ -564,17 +573,17 @@ class WebSearchAndClaude(unittest.TestCase):
         def opener(url, timeout):
             seen["url"] = url
             return Resp()
-        with mock.patch.dict(os.environ, {"GPUHOP_SEARCH_URL": "http://127.0.0.1:8890/"}):
+        with mock.patch.dict(os.environ, {"IA_SEARCH_URL": "http://127.0.0.1:8890/"}):
             out = mcp_search.search({"query": "a b&c", "count": 3}, opener=opener)
         self.assertTrue(seen["url"].startswith("http://127.0.0.1:8890/search?q=a+b%26c&format=json"))
         self.assertIn("untrusted", out)
         self.assertIn("Direct answer: 42", out)
         self.assertLess(len(out), 1200)               # snippets are cut
-        with mock.patch.dict(os.environ, {"GPUHOP_SEARCH_URL": "file:///etc/passwd"}):
+        with mock.patch.dict(os.environ, {"IA_SEARCH_URL": "file:///etc/passwd"}):
             self.assertIn("not configured", mcp_search.search({"query": "x"}))   # only http(s) is ever contacted
 
     def test_claude_environment_never_carries_real_keys_and_uses_own_config(self):
-        from gpuhop import claude
+        from ia import claude
         helpers.temp_home()
         state.save_session(instance=1, profile="code", ready=True, ip="1.2.3.4", port=22)
         cfg = dict(config.load(), search_url="http://127.0.0.1:8890")
@@ -591,7 +600,7 @@ class WebSearchAndClaude(unittest.TestCase):
         self.assertNotIn("--dangerously-skip-permissions", argv)       # off unless asked
         self.assertIn("--mcp-config", argv)
         self.assertEqual(argv[-1], "-c")
-        self.assertEqual(argv[argv.index("--model") + 1], "gpuhop")
+        self.assertEqual(argv[argv.index("--model") + 1], "ia")
         self.assertIn("WebSearch", (config.config_dir() / "claude" / "settings.json").read_text())
         with mock.patch.object(claude.tunnel, "is_up", return_value=True), mock.patch.object(claude, "find_claude", return_value="/usr/bin/claude"):
             argv2, _env2 = claude.prepare(dict(cfg, search_url=""), auto_approve=True)
@@ -599,28 +608,28 @@ class WebSearchAndClaude(unittest.TestCase):
         self.assertNotIn("--mcp-config", argv2)
 
     def test_claude_with_a_forwarded_port_needs_no_local_session_and_refuses_remote_urls(self):
-        from gpuhop import claude
+        from ia import claude
         helpers.temp_home()
         with mock.patch.object(claude, "find_claude", return_value="/usr/bin/claude"):
             argv, env = claude.prepare(config.load(), url="http://127.0.0.1:8321", model="m")
             self.assertEqual(env["ANTHROPIC_BASE_URL"], "http://127.0.0.1:8321")
             self.assertEqual(argv[argv.index("--model") + 1], "m")
             for bad in ("http://203.0.113.9:8321", "https://evil.example", "http://127.0.0.1.evil.example"):
-                with self.assertRaises(GpuhopError):
+                with self.assertRaises(IaError):
                     claude.prepare(config.load(), url=bad)
 
     def test_claude_needs_a_running_model(self):
-        from gpuhop import claude
+        from ia import claude
         helpers.temp_home()
-        with self.assertRaises(GpuhopError):
+        with self.assertRaises(IaError):
             claude.prepare(config.load())
 
 
 class Customize(unittest.TestCase):
-    """`gpuhop config` and `gpuhop profile new`: personal settings without editing files by hand."""
+    """`ia config` and `ia profile new`: personal settings without editing files by hand."""
 
     def run_cli(self, *args):
-        from gpuhop import cli
+        from ia import cli
         try:
             cli.main(list(args))
         except SystemExit as e:
@@ -658,7 +667,7 @@ class Customize(unittest.TestCase):
 
 class Cli(unittest.TestCase):
     def test_max_price_cannot_exceed_the_configured_cap(self):
-        from gpuhop import cli
+        from ia import cli
         config.save(dict(config.DEFAULTS, max_price_per_hour=0.5))
         with self.assertRaises(SystemExit) as cm:
             cli.main(["up", "code", "--max-price", "2", "-y"])
@@ -673,7 +682,7 @@ class SshOptions(unittest.TestCase):
     """`ssh -G` parses the options without connecting: a typo in an option would fail here, not on a paid machine."""
 
     def test_remote_and_tunnel_options_are_valid(self):
-        from gpuhop import remote
+        from ia import remote
         r = remote.Remote("203.0.113.7", 40022)
         argv = r.base()
         out = subprocess.run(["ssh", "-G", *argv[2:-1], argv[-1]], capture_output=True, text=True)

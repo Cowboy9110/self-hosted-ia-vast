@@ -4,7 +4,7 @@ import socket
 
 from . import config
 from .remote import FACADE_PORT, hardening_options
-from .util import GpuhopError, _, run
+from .util import IaError, _, run
 
 
 def _ctl():
@@ -34,9 +34,9 @@ def stop():
 def start(ip, ssh_port, local_port):
     stop()
     if not port_free(local_port):
-        raise GpuhopError(_(f"Local port {local_port} is already in use. Change `local_port` in the config or stop the other program.",
+        raise IaError(_(f"Local port {local_port} is already in use. Change `local_port` in the config or stop the other program.",
                             f"Le port local {local_port} est déjà utilisé. Change `local_port` dans la config ou arrête l'autre programme."))
     rc, out, err = run(["ssh", "-f", "-N", "-M", "-S", _ctl(), *_opts(ssh_port),
                         "-L", f"127.0.0.1:{local_port}:127.0.0.1:{FACADE_PORT}", f"root@{ip}"], timeout=40)
     if rc != 0:
-        raise GpuhopError(_("Could not open the tunnel: ", "Impossible d'ouvrir le tunnel : ") + err.strip()[:200])
+        raise IaError(_("Could not open the tunnel: ", "Impossible d'ouvrir le tunnel : ") + err.strip()[:200])

@@ -20,7 +20,7 @@ def check(cfg, vast, remote_cls=Remote, dry_run=False, now=None):
     now = now or time.time()
     if state.busy():
         return "busy"
-    insts = state.own(vast.instances())   # never touch an instance gpuhop did not create
+    insts = state.own(vast.instances())   # never touch an instance ia did not create
     if not insts:
         state.clear_session()
         if not dry_run:

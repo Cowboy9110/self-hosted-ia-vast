@@ -13,7 +13,7 @@ try:
 except ModuleNotFoundError:  # Python < 3.11
     import tomli as tomllib
 
-from .util import GpuhopError, _
+from .util import IaError, _
 
 DEFAULTS = {
     "language": "auto",          # auto | en | fr
@@ -24,25 +24,25 @@ DEFAULTS = {
     "local_port": 8321,          # where the model appears on this machine (127.0.0.1 only)
     "llama_cpp_tag": "b13171",   # pinned llama.cpp release used on the rented machine
     "ollama_tag": "v0.40.21",    # pinned Ollama release (profiles with engine = "ollama")
-    "default_profile": "",       # profile started by a bare `gpuhop up` (empty = ask)
-    "search_url": "",            # your SearXNG address, enables web search in `gpuhop claude` (e.g. http://127.0.0.1:8890)
+    "default_profile": "",       # profile started by a bare `ia up` (empty = ask)
+    "search_url": "",            # your SearXNG address, enables web search in `ia claude` (e.g. http://127.0.0.1:8890)
 }
 
 
 def home():
-    return Path(os.environ.get("GPUHOP_HOME") or "")
+    return Path(os.environ.get("IA_HOME") or "")
 
 
 def config_dir():
-    if os.environ.get("GPUHOP_HOME"):
+    if os.environ.get("IA_HOME"):
         return home() / "config"
-    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "gpuhop"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ia"
 
 
 def state_dir():
-    if os.environ.get("GPUHOP_HOME"):
+    if os.environ.get("IA_HOME"):
         return home() / "state"
-    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "gpuhop"
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "ia"
 
 
 def ensure_dirs():
@@ -75,14 +75,14 @@ def load():
             with open(f, "rb") as fh:
                 cfg.update(tomllib.load(fh))
         except Exception as e:  # corrupted file: say it clearly instead of a traceback
-            raise GpuhopError(_(f"{f} is not valid TOML ({e}).", f"{f} n'est pas un TOML valide ({e})."))
+            raise IaError(_(f"{f} is not valid TOML ({e}).", f"{f} n'est pas un TOML valide ({e})."))
     cfg["max_price_per_hour"] = float(cfg["max_price_per_hour"])
     return cfg
 
 
 def save(cfg):
     ensure_dirs()
-    lines = ["# gpuhop configuration (no secret in this file; the API key is in the `api_key` file next to it)"]
+    lines = ["# ia configuration (no secret in this file; the API key is in the `api_key` file next to it)"]
     for k in DEFAULTS:
         v = cfg[k]
         lines.append(f'{k} = "{v}"' if isinstance(v, str) else f"{k} = {v}")
@@ -100,7 +100,7 @@ def read_api_key():
     if f.exists():
         mode = stat.S_IMODE(f.stat().st_mode)
         if mode & 0o077:
-            raise GpuhopError(_(f"{f} is readable by other users (mode {oct(mode)}). Fix it: chmod 600 {f}",
+            raise IaError(_(f"{f} is readable by other users (mode {oct(mode)}). Fix it: chmod 600 {f}",
                                 f"{f} est lisible par d'autres utilisateurs (mode {oct(mode)}). Corrige : chmod 600 {f}"))
         return f.read_text().strip() or None
     return None

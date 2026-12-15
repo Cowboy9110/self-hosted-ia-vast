@@ -3,7 +3,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "gpuhop"
+name = "self-hosted-ia-vast"
 version = "0.1.0"
 description = "Rent a cloud GPU only while you use it: one command up, one command down, a hard price cap and automatic shutdown when idle (Vast.ai)."
 readme = "README.md"
@@ -21,13 +21,13 @@ classifiers = [
 ]
 
 [project.scripts]
-gpuhop = "gpuhop.cli:main"
+ia = "ia.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-gpuhop = ["profiles/*.toml"]
+ia = ["profiles/*.toml"]
 
 [project.urls]
 Homepage = "https://github.com/Cowboy9110/self-hosted-ia-vast"

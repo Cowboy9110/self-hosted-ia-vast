@@ -1,5 +1,5 @@
 """Profiles: a profile is a small TOML file that says which model to run and what machine it needs.
-Shipped profiles live in gpuhop/profiles/; yours go in <config dir>/profiles/ (same name = yours wins)."""
+Shipped profiles live in ia/profiles/; yours go in <config dir>/profiles/ (same name = yours wins)."""
 import copy
 from pathlib import Path
 
@@ -9,7 +9,7 @@ except ModuleNotFoundError:
     import tomli as tomllib
 
 from . import config
-from .util import GpuhopError, _
+from .util import IaError, _
 
 REQUIRED_FILE_KEYS = ("url", "sha256", "size_gb")
 ENGINES = ("llama.cpp", "ollama")
@@ -21,7 +21,7 @@ def _dirs():
 
 def _validate(name, p):
     def bad(msg):
-        raise GpuhopError(_(f"Profile '{name}': {msg}", f"Profil « {name} » : {msg}"))
+        raise IaError(_(f"Profile '{name}': {msg}", f"Profil « {name} » : {msg}"))
     for k in ("description", "model", "requirements"):
         if k not in p:
             bad(_(f"missing section/key '{k}'", f"clé ou section « {k} » manquante"))
@@ -77,7 +77,7 @@ def _with_defaults(name, p):
     s.setdefault("options", {})
     p["requirements"]["disk_declared"] = p["requirements"]["disk_gb"]
     _fit_disk(p)
-    p["model"].setdefault("alias", "gpuhop")
+    p["model"].setdefault("alias", "ia")
     p.setdefault("gate_download", p["size_gb"] >= 60)   # big models: no download before the machine has been verified
     return p
 
@@ -92,24 +92,24 @@ def load_all():
                 with open(f, "rb") as fh:
                     raw = tomllib.load(fh)
                 found[f.stem] = _with_defaults(f.stem, _validate(f.stem, raw))
-            except GpuhopError:
+            except IaError:
                 raise
             except Exception as e:
-                raise GpuhopError(_(f"Cannot read profile {f}: {e}", f"Profil illisible {f} : {e}"))
+                raise IaError(_(f"Cannot read profile {f}: {e}", f"Profil illisible {f} : {e}"))
     return found
 
 
 def get(name, engine=None):
     allp = load_all()
     if name not in allp:
-        raise GpuhopError(_(f"Unknown profile '{name}'. Available: {', '.join(sorted(allp)) or 'none'}",
+        raise IaError(_(f"Unknown profile '{name}'. Available: {', '.join(sorted(allp)) or 'none'}",
                             f"Profil inconnu « {name} ». Disponibles : {', '.join(sorted(allp)) or 'aucun'}"))
     p = allp[name]
-    if engine and engine != p["engine"]:   # one-off override: `gpuhop up NAME --engine ollama`
+    if engine and engine != p["engine"]:   # one-off override: `ia up NAME --engine ollama`
         if engine not in ENGINES:
-            raise GpuhopError(_(f"Unknown engine '{engine}' (use {' or '.join(ENGINES)}).", f"Moteur inconnu « {engine} » (utilise {' ou '.join(ENGINES)})."))
+            raise IaError(_(f"Unknown engine '{engine}' (use {' or '.join(ENGINES)}).", f"Moteur inconnu « {engine} » (utilise {' ou '.join(ENGINES)})."))
         if engine == "ollama" and len(p["model"]["files"]) != 1:
-            raise GpuhopError(_("This model is split in several files: the ollama engine cannot import it.", "Ce modèle est découpé en plusieurs fichiers : le moteur ollama ne peut pas l'importer."))
+            raise IaError(_("This model is split in several files: the ollama engine cannot import it.", "Ce modèle est découpé en plusieurs fichiers : le moteur ollama ne peut pas l'importer."))
         p = copy.deepcopy(p)
         p["engine"] = engine
         if engine == "llama.cpp" and not p["server"]["args"]:   # translate the Ollama settings into llama-server flags
@@ -126,4 +126,4 @@ def source_text(name):
         f = d / f"{name}.toml"
         if f.exists():
             return f.read_text()
-    raise GpuhopError(_(f"No profile named '{name}' (see `gpuhop profiles`).", f"Aucun profil nommé « {name} » (voir `gpuhop profiles`)."))
+    raise IaError(_(f"No profile named '{name}' (see `ia profiles`).", f"Aucun profil nommé « {name} » (voir `ia profiles`)."))

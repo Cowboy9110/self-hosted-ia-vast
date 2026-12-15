@@ -31,19 +31,19 @@ def _engine_install(p, cfg):
 def boot_script(p, cfg):
     gate = "while [ ! -f /workspace/dl/GO ]; do sleep 1; done\n  " if p["gate_download"] else ""
     return f"""#!/bin/bash
-exec >>/var/log/gpuhop-boot.log 2>&1; echo "=== boot $(date) profile={shlex.quote(p['name'])}"
+exec >>/var/log/ia-boot.log 2>&1; echo "=== boot $(date) profile={shlex.quote(p['name'])}"
 touch /root/.no_auto_tmux
 if ! {{ command -v aria2c && command -v sshd && command -v nginx && command -v curl && command -v zstd; }} >/dev/null 2>&1; then
   apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends {PACKAGES} \\
     || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends aria2 openssh-server curl ca-certificates libgomp1 nginx zstd
 fi
 pgrep -x sshd >/dev/null || {{ mkdir -p /run/sshd; ssh-keygen -A; /usr/sbin/sshd -p 22 -o PasswordAuthentication=no -o PermitRootLogin=prohibit-password -o KbdInteractiveAuthentication=no; }}
-mkdir -p /workspace/dl /workspace/models /workspace/llama /workspace/ollama /var/log/gpuhop
+mkdir -p /workspace/dl /workspace/models /workspace/llama /workspace/ollama /var/log/ia
 cat > /workspace/dl/list.txt <<'LISTEOF'
 {download_list(p)}
 LISTEOF
 ( {gate}aria2c -j4 -x16 -s16 -k32M --file-allocation=none --console-log-level=warn --summary-interval=10 \\
-    --check-integrity=true -i /workspace/dl/list.txt && touch /workspace/dl/OK || touch /workspace/dl/FAIL ) >/var/log/gpuhop/download.log 2>&1 </dev/null &
+    --check-integrity=true -i /workspace/dl/list.txt && touch /workspace/dl/OK || touch /workspace/dl/FAIL ) >/var/log/ia/download.log 2>&1 </dev/null &
 {_engine_install(p, cfg)}"""
 
 
@@ -52,7 +52,7 @@ def ollama_command(p):
     s = p["server"]
     env = {"OLLAMA_HOST": f"127.0.0.1:{ENGINE_PORT}", "OLLAMA_MODELS": "/workspace/ollama", "OLLAMA_CONTEXT_LENGTH": str(s["context"]),
            "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0", "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_KEEP_ALIVE": "-1"}
-    return " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()) + " nohup setsid ollama serve >/var/log/gpuhop/server.log 2>&1 </dev/null &"
+    return " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items()) + " nohup setsid ollama serve >/var/log/ia/server.log 2>&1 </dev/null &"
 
 
 def modelfile(p):
@@ -78,12 +78,12 @@ def server_command(p, nthreads):
         cmd += ["--fit", "on", "--fit-target", "1536"]
     cmd += [str(a) for a in s["args"]]
     return ("cd /workspace/llama && LD_LIBRARY_PATH=/workspace/llama:${LD_LIBRARY_PATH:-} nohup setsid "
-            + " ".join(shlex.quote(c) for c in cmd) + " >/var/log/gpuhop/server.log 2>&1 </dev/null &")
+            + " ".join(shlex.quote(c) for c in cmd) + " >/var/log/ia/server.log 2>&1 </dev/null &")
 
 
 # Facade: a tiny nginx in front of the model server. Its access log (method and path only, never the body, never the
-# query string) is how gpuhop knows the last time somebody really used the model.
-NGINX_CONF = f"""worker_processes 1; pid /run/gpuhop-nginx.pid; error_log /var/log/gpuhop/nginx-error.log;
+# query string) is how ia knows the last time somebody really used the model.
+NGINX_CONF = f"""worker_processes 1; pid /run/ia-nginx.pid; error_log /var/log/ia/nginx-error.log;
 events {{ worker_connections 256; }}
 http {{
   log_format m '$time_iso8601 $request_method $uri';
@@ -91,7 +91,7 @@ http {{
   server {{
     listen 127.0.0.1:{FACADE_PORT};
     location / {{
-      access_log /var/log/gpuhop-access.log m;
+      access_log /var/log/ia-access.log m;
       proxy_pass http://127.0.0.1:{ENGINE_PORT}; proxy_http_version 1.1; proxy_set_header Connection "";
       proxy_buffering off; proxy_request_buffering off; proxy_read_timeout 7200s; proxy_send_timeout 7200s; client_max_body_size 0;
     }}
@@ -99,11 +99,11 @@ http {{
 }}
 """
 
-START_FACADE = "rm -f /etc/nginx/sites-enabled/default; nginx -s stop 2>/dev/null; sleep 1; nginx -c /workspace/gpuhop-nginx.conf"
+START_FACADE = "rm -f /etc/nginx/sites-enabled/default; nginx -s stop 2>/dev/null; sleep 1; nginx -c /workspace/ia-nginx.conf"
 
 # One probe for the idle guard: "<gpu busy 0|1> <epoch of the last request>"
 IDLE_PROBE = f"""ACT=0
-[ -f /var/log/gpuhop-access.log ] && ACT=$(stat -c %Y /var/log/gpuhop-access.log)
+[ -f /var/log/ia-access.log ] && ACT=$(stat -c %Y /var/log/ia-access.log)
 OCC=0
 for i in 1 2 3 4 5 6; do U=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null | head -1); [ "${{U:-0}}" -gt 5 ] 2>/dev/null && OCC=1; sleep 0.5; done
 command -v curl >/dev/null && curl -s -m 3 127.0.0.1:{ENGINE_PORT}/slots 2>/dev/null | grep -Eq '"is_processing": *true' && OCC=1

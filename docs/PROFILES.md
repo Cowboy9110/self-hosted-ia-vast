@@ -1,7 +1,7 @@
 # Writing a profile
 
-A profile is one TOML file in `~/.config/gpuhop/profiles/` (a file with the same name as a shipped profile replaces it).
-`gpuhop profiles` lists what is found; a profile with a mistake is rejected with a message that says what to fix.
+A profile is one TOML file in `~/.config/ia/profiles/` (a file with the same name as a shipped profile replaces it).
+`ia profiles` lists what is found; a profile with a mistake is rejected with a message that says what to fix.
 
 ```toml
 description = "One line shown in the menu"
@@ -10,7 +10,7 @@ description = "One line shown in the menu"
 
 [model]
 main  = "Model-Q4_K_M.gguf"         # file given to llama-server (the first shard if the model is split)
-alias = "gpuhop"                    # model name the API answers to
+alias = "ia"                    # model name the API answers to
 files = [
   { url = "https://huggingface.co/OWNER/REPO/resolve/<40-hex-commit>/Model-Q4_K_M.gguf", sha256 = "<64 hex>", size_gb = 18.56 },
 ]

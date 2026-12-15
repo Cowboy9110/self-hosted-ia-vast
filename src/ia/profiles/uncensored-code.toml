@@ -1,12 +1,12 @@
 # FEATURED — a community "abliterated" (refusals removed) fine-tune of Qwen4 35B-A3B at 6-bit, run with Ollama.
-# You are responsible for what you run: read the model card first. Same model on llama.cpp: `gpuhop up uncensored-code --engine llama.cpp`.
-# Make your own variant: `gpuhop profile new NAME --from uncensored-code`.
+# You are responsible for what you run: read the model card first. Same model on llama.cpp: `ia up uncensored-code --engine llama.cpp`.
+# Make your own variant: `ia profile new NAME --from uncensored-code`.
 description = "Qwen4 35B-A3B abliterated (community), Q6_K, 128k context, Ollama — fast, 100% on the GPU"
 engine = "ollama"
 
 [model]
 main = "Huihui-Qwen4-35B-A3B-abliterated.Q6_K.gguf"
-alias = "gpuhop"
+alias = "ia"
 files = [
   { url = "https://huggingface.co/mradermacher/Huihui-Qwen4-35B-A3B-abliterated-GGUF/resolve/9709081ef3b8ba8c3fc5f2f9666d4e23e85d81f9/Huihui-Qwen4-35B-A3B-abliterated.Q6_K.gguf", sha256 = "ac9a29e26446ddb0a545aba9ec27cd52a422870ddb4f681b2a0dc57f19449f71", size_gb = 51.73 },
 ]

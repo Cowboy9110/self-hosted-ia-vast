@@ -1,4 +1,4 @@
-"""Command-line interface. `gpuhop` with no argument shows the state and what to do next."""
+"""Command-line interface. `ia` with no argument shows the state and what to do next."""
 import argparse
 import getpass
 import json
@@ -9,12 +9,12 @@ import time
 from pathlib import Path
 
 from . import __version__, config, guard, profiles, session, state, tunnel
-from .util import GpuhopError, _, err, fmt_minutes, info, ok, paint, run, set_language, warn
+from .util import IaError, _, err, fmt_minutes, info, ok, paint, run, set_language, warn
 
 
 def _cfg():
     cfg = config.load()
-    set_language(os.environ.get("GPUHOP_LANG") or (cfg["language"] if cfg["language"] != "auto" else (os.environ.get("LANG") or "en")))
+    set_language(os.environ.get("IA_LANG") or (cfg["language"] if cfg["language"] != "auto" else (os.environ.get("LANG") or "en")))
     return cfg
 
 
@@ -25,18 +25,18 @@ def _vast():
 
 def _need_init():
     if not config.config_file().exists():
-        raise GpuhopError(_("Not set up yet: run `gpuhop init` (one minute).", "Pas encore configuré : lance `gpuhop init` (une minute)."))
+        raise IaError(_("Not set up yet: run `ia init` (one minute).", "Pas encore configuré : lance `ia init` (une minute)."))
 
 
 # ---------------------------------------------------------------- init
 def cmd_init(a):
     cfg = config.load()
     set_language(a.lang or os.environ.get("LANG") or "en")
-    print(_("\ngpuhop setup — you need a Vast.ai account with some credit (https://cloud.vast.ai/).\n",
-            "\nConfiguration de gpuhop — il te faut un compte Vast.ai avec un peu de crédit (https://cloud.vast.ai/).\n"))
+    print(_("\nia setup — you need a Vast.ai account with some credit (https://cloud.vast.ai/).\n",
+            "\nConfiguration de ia — il te faut un compte Vast.ai avec un peu de crédit (https://cloud.vast.ai/).\n"))
     for tool in ("ssh", "ssh-keygen"):
         if not shutil.which(tool):
-            raise GpuhopError(_(f"`{tool}` is missing: install the OpenSSH client first.", f"`{tool}` est absent : installe d'abord le client OpenSSH."))
+            raise IaError(_(f"`{tool}` is missing: install the OpenSSH client first.", f"`{tool}` est absent : installe d'abord le client OpenSSH."))
     config.ensure_dirs()
     # 1. API key
     key = None
@@ -54,8 +54,8 @@ def cmd_init(a):
     vast = _vast()
     who = vast.whoami()
     if not who:
-        raise GpuhopError(_("Vast.ai rejected the key (or cannot be reached). Check it and run `gpuhop init` again.",
-                            "Vast.ai a refusé la clé (ou est injoignable). Vérifie-la et relance `gpuhop init`."))
+        raise IaError(_("Vast.ai rejected the key (or cannot be reached). Check it and run `ia init` again.",
+                            "Vast.ai a refusé la clé (ou est injoignable). Vérifie-la et relance `ia init`."))
     ok(_(f"Connected to Vast.ai. Credit: ${float(who.get('credit', 0)):.2f}", f"Connecté à Vast.ai. Crédit : {float(who.get('credit', 0)):.2f} $"))
     # 2. budget
     if a.max_price is not None:
@@ -67,7 +67,7 @@ def cmd_init(a):
             try:
                 cfg["max_price_per_hour"] = float(v.replace(",", "."))
             except ValueError:
-                raise GpuhopError(_("Not a number.", "Ce n'est pas un nombre."))
+                raise IaError(_("Not a number.", "Ce n'est pas un nombre."))
     if a.currency:
         cfg["currency"] = a.currency.upper()
     if a.lang:
@@ -78,9 +78,9 @@ def cmd_init(a):
     # 3. a dedicated SSH key
     kf = config.ssh_key_file()
     if not kf.exists():
-        rc, out, e = run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "gpuhop", "-f", str(kf)])
+        rc, out, e = run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "ia", "-f", str(kf)])
         if rc != 0:
-            raise GpuhopError(_("Could not create the SSH key: ", "Impossible de créer la clé SSH : ") + e.strip())
+            raise IaError(_("Could not create the SSH key: ", "Impossible de créer la clé SSH : ") + e.strip())
         os.chmod(kf, 0o600)
         ok(_(f"Dedicated SSH key created ({kf}).", f"Clé SSH dédiée créée ({kf})."))
     done, msg = vast.register_ssh_key(Path(str(kf) + ".pub").read_text())
@@ -89,10 +89,10 @@ def cmd_init(a):
     else:
         warn(_("Could not register the SSH key automatically: ", "Enregistrement automatique de la clé SSH impossible : ") + msg[:150]
              + _(f"\n   Add the content of {kf}.pub at https://cloud.vast.ai/manage-keys/", f"\n   Ajoute le contenu de {kf}.pub sur https://cloud.vast.ai/manage-keys/"))
-    print(_("\nAll set. Next:  gpuhop up   (a menu shows the profiles with the price and the wait)\n",
-            "\nTout est prêt. Ensuite :  gpuhop up   (un menu montre les profils avec le prix et l'attente)\n"))
-    print(_("Tip for a server/VPS: `gpuhop install-timer` adds a safety net that stops a forgotten machine even after a reboot.\n",
-            "Conseil pour un serveur/VPS : `gpuhop install-timer` ajoute un filet de sécurité qui coupe une machine oubliée, même après un redémarrage.\n"))
+    print(_("\nAll set. Next:  ia up   (a menu shows the profiles with the price and the wait)\n",
+            "\nTout est prêt. Ensuite :  ia up   (un menu montre les profils avec le prix et l'attente)\n"))
+    print(_("Tip for a server/VPS: `ia install-timer` adds a safety net that stops a forgotten machine even after a reboot.\n",
+            "Conseil pour un serveur/VPS : `ia install-timer` ajoute un filet de sécurité qui coupe une machine oubliée, même après un redémarrage.\n"))
 
 
 # ---------------------------------------------------------------- doctor
@@ -109,26 +109,26 @@ def cmd_doctor(a):
     line(sys.version_info >= (3, 9), f"Python {sys.version.split()[0]}", "Python 3.9+ required")
     line(bool(shutil.which("ssh")), "ssh", _("install the OpenSSH client", "installe le client OpenSSH"))
     line(sys.platform != "win32", _("Linux/macOS (on Windows use WSL)", "Linux/macOS (sous Windows, utilise WSL)"))
-    line(config.config_file().exists(), _("configuration present", "configuration présente"), "gpuhop init")
+    line(config.config_file().exists(), _("configuration present", "configuration présente"), "ia init")
     cfg = _cfg()
     try:
         k = config.read_api_key()
         line(True, _("API key found", "clé API trouvée") if k else _("no API key of ours (the Vast CLI's own key will be used)", "pas de clé propre (la clé de la CLI Vast sera utilisée)"))
-    except GpuhopError as e:
+    except IaError as e:
         line(False, str(e))
     try:
         v = _vast()
         who = v.whoami()
-        line(bool(who), _("Vast.ai answers and accepts the key", "Vast.ai répond et accepte la clé"), "gpuhop init")
+        line(bool(who), _("Vast.ai answers and accepts the key", "Vast.ai répond et accepte la clé"), "ia init")
         line(float((who or {}).get("credit", 0)) > 1, _("credit on the account", "crédit sur le compte"), _("add credit on cloud.vast.ai", "ajoute du crédit sur cloud.vast.ai"))
         n = len(state.own(v.instances()))
-        line(n == 0, _(f"no gpuhop machine running ({n})", f"aucune machine gpuhop en cours ({n})"), "gpuhop status")
-    except GpuhopError as e:
+        line(n == 0, _(f"no ia machine running ({n})", f"aucune machine ia en cours ({n})"), "ia status")
+    except IaError as e:
         line(False, str(e))
-    line(config.ssh_key_file().exists(), _("dedicated SSH key", "clé SSH dédiée"), "gpuhop init")
+    line(config.ssh_key_file().exists(), _("dedicated SSH key", "clé SSH dédiée"), "ia init")
     try:
         line(len(profiles.load_all()) > 0, _("profiles load", "les profils se chargent"))
-    except GpuhopError as e:
+    except IaError as e:
         line(False, str(e))
     line(tunnel.port_free(cfg["local_port"]) or tunnel.is_up(), _(f"local port {cfg['local_port']} is free", f"le port local {cfg['local_port']} est libre"),
          _("change local_port in the config", "change local_port dans la config"))
@@ -144,8 +144,8 @@ def cmd_profiles(a):
         print(f"{paint(1, n):<22} {p['description']}")
         print(f"   {_('needs', 'demande')}: GPU {r['gpu_ram_gb']} GB, RAM {r['cpu_ram_gb'] or '-'} GB, {_('disk', 'disque')} {r['disk_gb']} GB · "
               f"{_('download', 'téléchargement')} {p['size_gb']} GB · {_('context', 'contexte')} {p['server']['context']}")
-    print(_("\nYour own: gpuhop profile new my-model --from code   (then edit the file; see docs/CUSTOMIZE.md)",
-            "\nLe tien : gpuhop profile new mon-modele --from code   (puis modifie le fichier ; voir docs/CUSTOMIZE.fr.md)"))
+    print(_("\nYour own: ia profile new my-model --from code   (then edit the file; see docs/CUSTOMIZE.md)",
+            "\nLe tien : ia profile new mon-modele --from code   (puis modifie le fichier ; voir docs/CUSTOMIZE.fr.md)"))
 
 
 CONFIG_HELP = {
@@ -157,8 +157,8 @@ CONFIG_HELP = {
     "local_port": ("number", "port where the model appears on this computer (127.0.0.1 only)", "port où le modèle apparaît sur cet ordinateur (127.0.0.1 seulement)"),
     "llama_cpp_tag": ("text", "llama.cpp release installed on the rented machine", "version de llama.cpp installée sur la machine louée"),
     "ollama_tag": ("text", "Ollama release installed on the rented machine (engine = \"ollama\")", "version d'Ollama installée sur la machine louée (engine = \"ollama\")"),
-    "default_profile": ("profile name", "profile started by a bare `gpuhop up` (empty = ask)", "profil lancé par un simple `gpuhop up` (vide = demander)"),
-    "search_url": ("http(s) URL", "your SearXNG address: enables web search in `gpuhop claude`", "l'adresse de ton SearXNG : active la recherche web dans `gpuhop claude`"),
+    "default_profile": ("profile name", "profile started by a bare `ia up` (empty = ask)", "profil lancé par un simple `ia up` (vide = demander)"),
+    "search_url": ("http(s) URL", "your SearXNG address: enables web search in `ia claude`", "l'adresse de ton SearXNG : active la recherche web dans `ia claude`"),
 }
 
 
@@ -168,11 +168,11 @@ def cmd_config(a):
         print(_(f"Settings ({config.config_file()}):\n", f"Réglages ({config.config_file()}) :\n"))
         for k in config.DEFAULTS:
             print(f"  {paint(1, k):<30} = {cfg[k]!s:<10} {_(CONFIG_HELP[k][1], CONFIG_HELP[k][2])}")
-        print(_("\nChange one:  gpuhop config idle_minutes 30        (the machine's characteristics are in the profiles: gpuhop profile new)",
-                "\nEn changer un :  gpuhop config idle_minutes 30        (les caractéristiques de la machine sont dans les profils : gpuhop profile new)"))
+        print(_("\nChange one:  ia config idle_minutes 30        (the machine's characteristics are in the profiles: ia profile new)",
+                "\nEn changer un :  ia config idle_minutes 30        (les caractéristiques de la machine sont dans les profils : ia profile new)"))
         return 0
     if a.key not in config.DEFAULTS:
-        raise GpuhopError(_(f"Unknown setting '{a.key}'. Known: ", f"Réglage inconnu « {a.key} ». Connus : ") + ", ".join(config.DEFAULTS))
+        raise IaError(_(f"Unknown setting '{a.key}'. Known: ", f"Réglage inconnu « {a.key} ». Connus : ") + ", ".join(config.DEFAULTS))
     if a.value is None:
         print(cfg[a.key])
         return 0
@@ -180,19 +180,19 @@ def cmd_config(a):
     try:
         val = type(old)(a.value.replace(",", ".")) if not isinstance(old, str) else a.value
     except ValueError:
-        raise GpuhopError(_(f"'{a.value}' is not valid for {a.key} (expected: {CONFIG_HELP[a.key][0]}).", f"« {a.value} » n'est pas valide pour {a.key} (attendu : {CONFIG_HELP[a.key][0]})."))
+        raise IaError(_(f"'{a.value}' is not valid for {a.key} (expected: {CONFIG_HELP[a.key][0]}).", f"« {a.value} » n'est pas valide pour {a.key} (attendu : {CONFIG_HELP[a.key][0]})."))
     if a.key == "default_profile" and val and val not in profiles.load_all():
-        raise GpuhopError(_(f"Unknown profile '{val}' (see `gpuhop profiles`).", f"Profil inconnu « {val} » (voir `gpuhop profiles`)."))
+        raise IaError(_(f"Unknown profile '{val}' (see `ia profiles`).", f"Profil inconnu « {val} » (voir `ia profiles`)."))
     if a.key == "search_url" and val and not val.startswith(("http://", "https://")):
-        raise GpuhopError(_("The URL must start with http:// or https://", "L'URL doit commencer par http:// ou https://"))
+        raise IaError(_("The URL must start with http:// or https://", "L'URL doit commencer par http:// ou https://"))
     if isinstance(old, (int, float)) and val <= 0:
-        raise GpuhopError(_("The value must be positive.", "La valeur doit être positive."))
+        raise IaError(_("The value must be positive.", "La valeur doit être positive."))
     if a.key == "currency":
         val = val.upper()
         if val not in ("USD", "EUR"):
-            raise GpuhopError(_("Currency must be USD or EUR.", "La devise doit être USD ou EUR."))
+            raise IaError(_("Currency must be USD or EUR.", "La devise doit être USD ou EUR."))
     if a.key == "language" and val not in ("auto", "en", "fr"):
-        raise GpuhopError(_("Language must be auto, en or fr.", "La langue doit être auto, en ou fr."))
+        raise IaError(_("Language must be auto, en or fr.", "La langue doit être auto, en ou fr."))
     if isinstance(old, int) and not isinstance(old, bool):
         val = int(val)
     cfg[a.key] = val
@@ -206,9 +206,9 @@ def cmd_profile_new(a):
     dest_dir = config.config_dir() / "profiles"
     dest = dest_dir / f"{a.name}.toml"
     if not all(c.isalnum() or c in "-_" for c in a.name):
-        raise GpuhopError(_("The name may only contain letters, digits, - and _.", "Le nom ne peut contenir que des lettres, chiffres, - et _."))
+        raise IaError(_("The name may only contain letters, digits, - and _.", "Le nom ne peut contenir que des lettres, chiffres, - et _."))
     if dest.exists():
-        raise GpuhopError(_(f"{dest} already exists: edit it, or pick another name.", f"{dest} existe déjà : modifie-le, ou choisis un autre nom."))
+        raise IaError(_(f"{dest} already exists: edit it, or pick another name.", f"{dest} existe déjà : modifie-le, ou choisis un autre nom."))
     dest_dir.mkdir(parents=True, exist_ok=True)
     text = profiles.source_text(a.source)
     header = ("# Your profile, copied from '%s'. Edit the values below; docs/CUSTOMIZE.md explains each one.\n"
@@ -218,7 +218,7 @@ def cmd_profile_new(a):
               "#   [server]       context, extra llama-server `args`\n\n") % a.source
     dest.write_text(header + text)
     ok(_(f"Created {dest}", f"Créé : {dest}"))
-    print(_(f"Edit it, then try it: gpuhop estimate {a.name}   and   gpuhop up {a.name}", f"Modifie-le, puis essaie : gpuhop estimate {a.name}   et   gpuhop up {a.name}"))
+    print(_(f"Edit it, then try it: ia estimate {a.name}   and   ia up {a.name}", f"Modifie-le, puis essaie : ia estimate {a.name}   et   ia up {a.name}"))
     return 0
 
 
@@ -261,12 +261,12 @@ def cmd_up(a):
     cfg = _cfg()
     if a.max_price is not None:
         if a.max_price > cfg["max_price_per_hour"]:
-            raise GpuhopError(_(f"--max-price cannot exceed the cap in your config ({cfg['max_price_per_hour']}). Edit {config.config_file()} to change the cap.",
+            raise IaError(_(f"--max-price cannot exceed the cap in your config ({cfg['max_price_per_hour']}). Edit {config.config_file()} to change the cap.",
                                 f"--max-price ne peut pas dépasser le plafond de ta config ({cfg['max_price_per_hour']}). Modifie {config.config_file()} pour le changer."))
         cfg["max_price_per_hour"] = a.max_price
     name = a.profile or cfg.get("default_profile") or None
     if name and not a.profile:
-        info(_(f"Default profile: {name} (change it with `gpuhop config default_profile NAME`)", f"Profil par défaut : {name} (change-le avec `gpuhop config default_profile NOM`)"))
+        info(_(f"Default profile: {name} (change it with `ia config default_profile NAME`)", f"Profil par défaut : {name} (change-le avec `ia config default_profile NOM`)"))
     if not name:
         vast = _vast()
         names = sorted(profiles.load_all())
@@ -292,16 +292,16 @@ def cmd_down(a):
 def cmd_status(a):
     cfg = _cfg()
     if not config.config_file().exists():
-        print(_("Not set up yet. Run: gpuhop init", "Pas encore configuré. Lance : gpuhop init"))
+        print(_("Not set up yet. Run: ia init", "Pas encore configuré. Lance : ia init"))
         return 0
     vast = _vast()
     all_inst = vast.instances()
     insts = state.own(all_inst)
     foreign = len(all_inst) - len(insts)
     if foreign:
-        print(_(f"({foreign} other instance(s) on your Vast.ai account are not managed by gpuhop.)", f"({foreign} autre(s) instance(s) de ton compte Vast.ai ne sont pas gérées par gpuhop.)"))
+        print(_(f"({foreign} other instance(s) on your Vast.ai account are not managed by ia.)", f"({foreign} autre(s) instance(s) de ton compte Vast.ai ne sont pas gérées par ia.)"))
     if not insts:
-        print(_("No machine rented: nothing is billed.  Start one with: gpuhop up", "Aucune machine louée : rien n'est facturé.  Pour en lancer une : gpuhop up"))
+        print(_("No machine rented: nothing is billed.  Start one with: ia up", "Aucune machine louée : rien n'est facturé.  Pour en lancer une : ia up"))
         return 0
     sess = state.session()
     for i in insts:
@@ -312,7 +312,7 @@ def cmd_status(a):
     up = tunnel.is_up()
     print(_("tunnel: ", "tunnel : ") + (_(f"open → http://127.0.0.1:{cfg['local_port']}/v1", f"ouvert → http://127.0.0.1:{cfg['local_port']}/v1") if up else _("closed", "fermé")))
     alive = guard.watcher_alive()
-    print(_("auto-stop watcher: ", "surveillant d'arrêt auto : ") + (_("running", "actif") if alive else paint(31, _("NOT running — run `gpuhop watch &` or `gpuhop install-timer`", "ABSENT — lance `gpuhop watch &` ou `gpuhop install-timer`"))))
+    print(_("auto-stop watcher: ", "surveillant d'arrêt auto : ") + (_("running", "actif") if alive else paint(31, _("NOT running — run `ia watch &` or `ia install-timer`", "ABSENT — lance `ia watch &` ou `ia install-timer`"))))
     try:
         print(_("guard says: ", "la garde dit : ") + guard.check(cfg, vast, dry_run=True))
     except Exception:
@@ -334,14 +334,14 @@ def cmd_watch(a):
 
 
 def cmd_install_timer(a):
-    exe = f"{sys.executable} -m gpuhop"
+    exe = f"{sys.executable} -m ia"
     if shutil.which("systemctl"):
         d = Path.home() / ".config" / "systemd" / "user"
         d.mkdir(parents=True, exist_ok=True)
-        (d / "gpuhop-guard.service").write_text(f"[Unit]\nDescription=gpuhop idle guard\n\n[Service]\nType=oneshot\nExecStart={exe} guard\n")
-        (d / "gpuhop-guard.timer").write_text("[Unit]\nDescription=gpuhop idle guard every 2 minutes\n\n[Timer]\nOnBootSec=2min\nOnUnitActiveSec=2min\n\n[Install]\nWantedBy=timers.target\n")
+        (d / "ia-guard.service").write_text(f"[Unit]\nDescription=ia idle guard\n\n[Service]\nType=oneshot\nExecStart={exe} guard\n")
+        (d / "ia-guard.timer").write_text("[Unit]\nDescription=ia idle guard every 2 minutes\n\n[Timer]\nOnBootSec=2min\nOnUnitActiveSec=2min\n\n[Install]\nWantedBy=timers.target\n")
         run(["systemctl", "--user", "daemon-reload"])
-        rc, _o, e = run(["systemctl", "--user", "enable", "--now", "gpuhop-guard.timer"])
+        rc, _o, e = run(["systemctl", "--user", "enable", "--now", "ia-guard.timer"])
         if rc == 0:
             ok(_("Safety timer installed (every 2 minutes).", "Minuteur de sécurité installé (toutes les 2 minutes)."))
             print(_("On a server, also run once:  loginctl enable-linger $USER   (so it keeps running when you are logged out)",
@@ -375,8 +375,8 @@ def cmd_report(a):
 
 
 def build_parser():
-    ap = argparse.ArgumentParser(prog="gpuhop", description=_("Rent a cloud GPU only while you use it.", "Loue un GPU dans le cloud seulement le temps de t'en servir."))
-    ap.add_argument("--version", action="version", version=f"gpuhop {__version__}")
+    ap = argparse.ArgumentParser(prog="ia", description=_("Rent a cloud GPU only while you use it.", "Loue un GPU dans le cloud seulement le temps de t'en servir."))
+    ap.add_argument("--version", action="version", version=f"ia {__version__}")
     sub = ap.add_subparsers(dest="cmd")
     p = sub.add_parser("init", help="first-time setup"); p.add_argument("--api-key-stdin", action="store_true")
     p.add_argument("--max-price", type=float); p.add_argument("--currency"); p.add_argument("--lang"); p.set_defaults(fn=cmd_init)
@@ -395,8 +395,8 @@ def build_parser():
     p.add_argument("profile", nargs="?"); p.add_argument("-y", "--yes", action="store_true"); p.add_argument("--max-price", type=float)
     p.add_argument("--engine", choices=["llama.cpp", "ollama"], help="run the model with another engine than the profile's")
     p.add_argument("--measure", action="store_true", help="also measure tokens/s and a 20 000-token prompt"); p.set_defaults(fn=cmd_up)
-    p = sub.add_parser("down", help="destroy gpuhop's machine, stop billing"); p.add_argument("-y", "--yes", action="store_true")
-    p.add_argument("--all", action="store_true", help="also destroy instances of your account that gpuhop did not create"); p.set_defaults(fn=cmd_down)
+    p = sub.add_parser("down", help="destroy ia's machine, stop billing"); p.add_argument("-y", "--yes", action="store_true")
+    p.add_argument("--all", action="store_true", help="also destroy instances of your account that ia did not create"); p.set_defaults(fn=cmd_down)
     sub.add_parser("status", help="what is running, what it costs").set_defaults(fn=cmd_status)
     p = sub.add_parser("guard", help="one idle check (for cron/systemd)"); p.add_argument("--dry-run", action="store_true"); p.set_defaults(fn=cmd_guard)
     p = sub.add_parser("watch", help="idle watcher loop (started by `up`)"); p.add_argument("--every", type=int, default=120); p.set_defaults(fn=cmd_watch)
@@ -412,7 +412,7 @@ def main(argv=None):
         if not a.cmd:
             return sys.exit(cmd_status(a) if config.config_file().exists() else cmd_init(ap.parse_args(["init"])))
         sys.exit(a.fn(a) or 0)
-    except GpuhopError as e:
+    except IaError as e:
         err(str(e))
         sys.exit(1)
     except KeyboardInterrupt:
