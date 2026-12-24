@@ -347,6 +347,25 @@ class NothingLeftBilled(UpBase):
             self.assertEqual(v.live, [], sig)
             self.assertEqual(signal.getsignal(sig), before)
 
+    def test_stop_requested_during_the_download_ends_the_start(self):
+        v = FakeVast()
+        polls = []
+
+        def run(remote, command, *, stdin=None, timeout=60):
+            if command == "test -f /workspace/dl/OK":
+                polls.append(1)
+                state.stop_flag(True)          # `ia down` in another terminal
+                if len(polls) > 5:
+                    return 0, "", ""
+                return 1, "", ""
+            return 1, "", ""
+        with mock.patch.object(FakeRemote, "run", run), self.assertRaises(IaError) as cm:
+            self.up(v)
+        self.assertIn("Stop requested", str(cm.exception))
+        self.assertEqual(len(polls), 1)
+        self.assertEqual(v.live, [])
+        state.stop_flag(False)
+
     def test_watcher_starts_as_soon_as_the_machine_exists(self):
         v = FakeVast()
         with mock.patch.object(session, "_wait_running", side_effect=lambda *a: self.m[3].assert_called_once() or ("203.0.113.7", 40022)):
