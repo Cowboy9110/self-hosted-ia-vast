@@ -332,6 +332,40 @@ class NothingLeftBilled(UpBase):
         self.assertEqual([i["id"] for i in v.live], [5000])
         self.assertEqual(state.session()["instance"], 5000)
 
+    def test_a_second_up_cannot_rent_while_the_first_one_is_asking(self):
+        v = FakeVast()
+
+        def answer(question):
+            if v.created:
+                return "n"
+            try:
+                self.up(v)          # second terminal, while the first one waits for its answer
+            except IaError:
+                pass
+            return "n"
+        with mock.patch("builtins.input", answer):
+            session.up(CFG, "code", vast=v, remote_cls=FakeRemote, sleep=lambda s: None)
+        self.assertEqual(v.created, [])
+
+    def test_a_second_up_cannot_rent_while_the_first_one_is_looking_for_a_machine(self):
+        v = FakeVast()
+        real = v.instances
+        second = []
+
+        def instances():
+            listed = real()
+            if not second:
+                second.append("started")
+                try:
+                    self.up(v)          # second terminal, during the first one's network calls
+                except IaError:
+                    second.append("refused")
+            return listed
+        v.instances = instances
+        self.up(v)
+        self.assertEqual(len(v.created), 1)
+        self.assertEqual(second, ["started", "refused"])
+
     def test_interruption_during_the_creation_call(self):
         v = FakeVast()
         real = v.create

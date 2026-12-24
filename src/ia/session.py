@@ -3,6 +3,7 @@
 Money rules, all enforced here: one instance at a time; never above the cap; a machine that fails any check is destroyed
 at once; an interrupted or failed start destroys the instance it created; at most 2 machines are tried per `up`."""
 import base64
+import fcntl
 import json
 import os
 import shlex
@@ -80,6 +81,13 @@ def estimate(vast, cfg, p):
 def up(cfg, profile_name, *, yes=False, vast=None, remote_cls=Remote, measure=False, sleep=time.sleep, poll=6, engine=None):
     from .vast import Vast
     vast = vast or Vast()
+    config.ensure_dirs()
+    lock = open(config.state_dir() / "up.lock", "w")   # held until `up` returns, released by the system if it is killed
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise IaError(_("Another `ia up` is already running on this computer: answer it or wait for it to finish.",
+                            "Un autre `ia up` est déjà en cours sur cet ordinateur : réponds-lui ou attends qu'il se termine."))
     p = profiles.get(profile_name, engine)
     cap = config.price_cap_usd(cfg)
     existing = state.own(vast.instances())
