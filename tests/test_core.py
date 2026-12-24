@@ -618,6 +618,18 @@ class WebSearchAndClaude(unittest.TestCase):
                 with self.assertRaises(IaError):
                     claude.prepare(config.load(), url=bad)
 
+    def test_claude_options_go_to_claude_code_and_other_commands_stay_strict(self):
+        from ia import cli
+        for argv, expected in ((["-c"], ["-c"]), (["-r", "abc"], ["-r", "abc"]), (["--url", "http://127.0.0.1:1", "-c"], ["-c"]),
+                               (["-c", "--url", "http://127.0.0.1:1"], ["-c"])):
+            with mock.patch.object(cli, "cmd_claude", return_value=0) as run, self.assertRaises(SystemExit) as stop:
+                cli.main(["claude"] + argv)
+            self.assertEqual(stop.exception.code, 0)
+            self.assertEqual(run.call_args[0][0].args, expected)
+        with self.assertRaises(SystemExit) as stop:
+            cli.main(["up", "--bogus"])
+        self.assertEqual(stop.exception.code, 2)
+
     def test_claude_needs_a_running_model(self):
         from ia import claude
         helpers.temp_home()

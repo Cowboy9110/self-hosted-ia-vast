@@ -407,7 +407,11 @@ def build_parser():
 
 def main(argv=None):
     ap = build_parser()
-    a = ap.parse_args(argv)
+    a, extra = ap.parse_known_args(argv)
+    if extra:
+        if a.cmd != "claude":
+            ap.error("unrecognized arguments: " + " ".join(extra))
+        a.args = extra + a.args   # argparse does not collect a leading option (-c, -r…) by itself
     try:
         if not a.cmd:
             return sys.exit(cmd_status(a) if config.config_file().exists() else cmd_init(ap.parse_args(["init"])))
