@@ -1,5 +1,6 @@
 """The tunnel: model server on the rented machine -> 127.0.0.1:<local_port> here (never exposed to the network).
 One ssh process with a control socket, so it can be checked, restarted and stopped cleanly."""
+import os
 import socket
 
 from . import config
@@ -33,6 +34,8 @@ def stop():
 
 def start(ip, ssh_port, local_port):
     stop()
+    if os.path.exists(_ctl()):   # left by a crash or a power cut: ssh would then open the tunnel without any control
+        os.remove(_ctl())
     if not port_free(local_port):
         raise IaError(_(f"Local port {local_port} is already in use. Change `local_port` in the config or stop the other program.",
                             f"Le port local {local_port} est déjà utilisé. Change `local_port` dans la config ou arrête l'autre programme."))
