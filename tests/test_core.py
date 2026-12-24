@@ -712,6 +712,26 @@ class Customize(unittest.TestCase):
                 self.assertNotEqual(self.run_cli("config", *bad), 0, bad)
             self.assertEqual(config.load()["idle_minutes"], 30)
 
+    def test_init_asks_the_price_in_the_currency_being_set(self):
+        from ia import cli
+        helpers.temp_home()
+        config.ssh_key_file().write_text("k")
+        config.ssh_key_file().with_name("id_ed25519.pub").write_text("ssh-ed25519 AAAA ia")
+        fake = mock.Mock()
+        fake.whoami.return_value = {"credit": 5}
+        fake.register_ssh_key.return_value = (True, "")
+        questions = []
+
+        def answer(question):
+            questions.append(question)
+            return "0.5"
+        with mock.patch.object(cli, "_vast", return_value=fake), mock.patch("builtins.input", answer), \
+                mock.patch("sys.stdin") as stdin, mock.patch.dict(os.environ, {"VAST_API_KEY": "k"}):
+            stdin.isatty.return_value = True
+            self.assertEqual(self.run_cli("init", "--currency", "EUR", "--lang", "en"), 0)
+        self.assertIn("(in EUR)", questions[0])
+        self.assertEqual(config.load()["currency"], "EUR")
+
     def test_profile_new_creates_a_loadable_copy_and_never_overwrites(self):
         helpers.temp_home()
         if True:
