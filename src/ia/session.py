@@ -412,11 +412,17 @@ def down(vast=None, yes=False, everything=False):
     """Destroy ia's instance(s). Other instances of your Vast.ai account are left alone unless `everything`."""
     from .vast import Vast
     vast = vast or Vast()
-    state.stop_flag(True)   # tells any `up` in progress to stop; cleared by the next `up`
-    allinst = vast.instances()
+    if yes:
+        state.stop_flag(True)   # tells any `up` in progress to stop; cleared by the next `up`
+    try:
+        allinst = vast.instances()
+    except Exception:
+        state.stop_flag(True)
+        raise
     insts = allinst if everything else state.own(allinst)
     foreign = len(allinst) - len(state.own(allinst))
     if not insts:
+        state.stop_flag(True)
         tunnel.stop()
         state.clear_session()
         print(_("No ia machine on your account: nothing to destroy.", "Aucune machine ia sur le compte : rien à détruire."))
@@ -428,6 +434,14 @@ def down(vast=None, yes=False, everything=False):
         print(f"   {i['id']}  {str(i.get('gpu_name', '?')).replace(' ', '_')}  ${round(i.get('dph_total', 0), 3)}/h  {i.get('label') or '-'}")
     if not yes and not _ask(_("Destroy everything listed (the model and the disk of the machine are lost)?", "Tout détruire (le modèle et le disque de la machine sont perdus) ?")):
         return 1
+    state.stop_flag(True)   # only once confirmed: answering "no" must not abort an `up` in progress
+    known = [i["id"] for i in insts]
+    try:
+        for i in state.own(vast.instances()):   # `up` may have replaced its machine while the question was open
+            if i["id"] not in known:
+                insts.append(i)
+    except Exception:   # list unavailable: destroy what we know about, the check below reports the rest
+        pass
     for i in insts:
         vast.destroy(i["id"])
     tunnel.stop()

@@ -453,6 +453,38 @@ class Down(unittest.TestCase):
         self.assertTrue(state.stop_flag())     # tells a start in progress to stop
         state.stop_flag(False)
 
+    def test_answering_no_does_not_stop_a_start_in_progress(self):
+        state.stop_flag(False)
+        v = FakeVast()
+        v.live = [dict(id=1, gpu_name="A", dph_total=0.3, label="self-hosted-ia-code")]
+        with mock.patch("builtins.input", return_value="n"):
+            self.assertEqual(session.down(v), 1)
+        self.assertFalse(state.stop_flag())
+        self.assertEqual(v.destroyed, [])
+
+    def test_a_machine_rented_while_the_question_was_open_is_destroyed_too(self):
+        state.stop_flag(False)
+        v = FakeVast()
+        v.live = [dict(id=1, gpu_name="A", dph_total=0.3, label="self-hosted-ia-code")]
+
+        def answer(question):
+            v.live = [dict(id=2, gpu_name="B", dph_total=0.4, label="self-hosted-ia-code")]
+            return "y"
+        with mock.patch("builtins.input", answer), mock.patch.object(session.tunnel, "stop"):
+            self.assertEqual(session.down(v), 0)
+        self.assertEqual(v.live, [])
+        self.assertTrue(state.stop_flag())
+        state.stop_flag(False)
+
+    def test_yes_stops_a_start_even_when_the_list_is_unavailable(self):
+        state.stop_flag(False)
+        v = FakeVast()
+        v.instances = mock.Mock(side_effect=IaError("Vast.ai error"))
+        with self.assertRaises(IaError):
+            session.down(v, yes=True)
+        self.assertTrue(state.stop_flag())
+        state.stop_flag(False)
+
 
 class ForeignInstances(unittest.TestCase):
     """Other instances of the Vast.ai account (not created by ia) must never be touched."""
