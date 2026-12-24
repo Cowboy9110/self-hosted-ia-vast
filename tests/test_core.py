@@ -182,7 +182,8 @@ class UpBase(unittest.TestCase):
         for n in ("session.json", "ready_at", "stop-requested", "busy.pid"):
             (config.state_dir() / n).unlink(missing_ok=True)
         self.patches = [mock.patch.object(session.tunnel, "start"), mock.patch.object(session.tunnel, "stop"),
-                        mock.patch.object(session, "_tool_test"), mock.patch.object(session, "_start_watcher")]
+                        mock.patch.object(session, "_tool_test"), mock.patch.object(session, "_start_watcher"),
+                        mock.patch.object(session.tunnel, "port_free", return_value=True)]
         self.m = [p.start() for p in self.patches]
 
     def tearDown(self):
@@ -211,6 +212,13 @@ class Up(UpBase):
         v.live.append(dict(id=1, actual_status="running", label="self-hosted-ia-code"))
         with self.assertRaises(IaError):
             self.up(v)
+        self.assertEqual(v.created, [])
+
+    def test_nothing_is_rented_when_the_local_port_is_taken(self):
+        v = FakeVast()
+        with mock.patch.object(session.tunnel, "port_free", return_value=False), self.assertRaises(IaError) as cm:
+            self.up(v)
+        self.assertIn("8321", str(cm.exception))
         self.assertEqual(v.created, [])
 
     def test_non_conforming_machine_is_destroyed_and_next_one_tried(self):

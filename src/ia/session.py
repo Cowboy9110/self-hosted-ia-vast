@@ -87,6 +87,11 @@ def up(cfg, profile_name, *, yes=False, vast=None, remote_cls=Remote, measure=Fa
         ids = ", ".join(str(i["id"]) for i in existing)
         raise IaError(_(f"An instance is already running on your account ({ids}). `ia status` shows it, `ia down` destroys it.",
                             f"Une instance tourne déjà sur ton compte ({ids}). `ia status` l'affiche, `ia down` la détruit."))
+    if not tunnel.port_free(cfg["local_port"]):
+        tunnel.stop()   # it may be our own tunnel, left over from a machine that is gone
+        if not tunnel.port_free(cfg["local_port"]):   # said now, not after paying for the download
+            raise IaError(_(f"Local port {cfg['local_port']} is already in use. Change `local_port` in the config or stop the other program.",
+                                f"Le port local {cfg['local_port']} est déjà utilisé. Change `local_port` dans la config ou arrête l'autre programme."))
     t0 = time.time()
     state.stop_flag(False)
     state.busy(True)
