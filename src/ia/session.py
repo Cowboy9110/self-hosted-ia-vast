@@ -61,6 +61,11 @@ def _ask(question, default_no=True):
     return a[:1] in ("y", "o") if default_no else a[:1] not in ("n",)
 
 
+def _stop_if_asked():
+    if state.stop_flag():   # `ia down` was run while this start was waiting
+        raise IaError(_("Stop requested.", "Arrêt demandé."))
+
+
 def describe(c, p):
     return (_(f"{c['gpu'].replace('_', ' ')} at ${c['price']}/h ({c['where']}, {c['cpu'].replace('_', ' ')}, RAM {c['ram_gb']} GB, {c['mbit']} Mbit/s)",
               f"{c['gpu'].replace('_', ' ')} à {c['price']} $/h ({c['where']}, {c['cpu'].replace('_', ' ')}, RAM {c['ram_gb']} Go, {c['mbit']} Mbit/s)"))
@@ -239,6 +244,7 @@ def _wait_ssh(remote, sleep):
     config.known_hosts_file().write_text("")   # new instance = new host key
     info(_(f"Waiting for SSH on {remote.ip}:{remote.port}…", f"Attente de SSH sur {remote.ip}:{remote.port}…"))
     for _i in range(90):
+        _stop_if_asked()
         if remote.alive():
             ok("SSH")
             return
@@ -270,6 +276,7 @@ def _wait_download(remote, p, attempt, sleep):
     verified = False
     i = 0
     while time.time() < deadline:
+        _stop_if_asked()
         i += 1
         if remote.run("test -f /workspace/dl/OK")[0] == 0:
             ok(_("Model downloaded and verified (sha256).", "Modèle téléchargé et vérifié (sha256)."))
@@ -297,6 +304,7 @@ def _wait_download(remote, p, attempt, sleep):
 
 def _start_engine(remote, p, cfg, sleep):
     for _i in range(100):
+        _stop_if_asked()
         if remote.run("test -f /workspace/dl/LLAMA_OK")[0] == 0:
             break
         if remote.run("test -f /workspace/dl/LLAMA_FAIL")[0] == 0:
@@ -327,6 +335,7 @@ def _start_engine(remote, p, cfg, sleep):
 def _wait_up(remote, proc, probe, needle, limit_s, sleep, timeout_msg):
     t = time.time()
     while time.time() - t < limit_s:
+        _stop_if_asked()
         rc, out, _e = remote.run(probe)
         if needle in out.replace(" ", ""):
             return
