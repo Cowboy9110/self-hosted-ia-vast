@@ -708,3 +708,20 @@ class SshOptions(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("exitonforwardfailure yes", out.stdout)
         self.assertIn("localforward [127.0.0.1]:8321 [127.0.0.1]:21434", out.stdout)
+
+
+class Tunnel(unittest.TestCase):
+    def test_a_control_socket_left_by_a_crash_is_removed_before_opening(self):
+        config.ensure_dirs()
+        ctl = config.state_dir() / "tunnel.sock"
+        ctl.write_text("")
+        seen = []
+
+        def run(cmd, **kw):
+            if "-f" in cmd:
+                seen.append(ctl.exists())
+                return 0, "", ""
+            return 255, "", "Control socket connect: Connection refused"
+        with mock.patch.object(tunnel, "run", run), mock.patch.object(tunnel, "port_free", return_value=True):
+            tunnel.start("203.0.113.7", 40022, 8321)
+        self.assertEqual(seen, [False])
