@@ -729,6 +729,14 @@ class Customize(unittest.TestCase):
 
 
 class Cli(unittest.TestCase):
+    def test_init_refuses_a_currency_it_cannot_convert(self):
+        from ia import cli
+        parser = cli.build_parser()
+        self.assertEqual(parser.parse_args(["init", "--currency", "eur"]).currency, "EUR")
+        with mock.patch("sys.stderr"), self.assertRaises(SystemExit) as cm:
+            parser.parse_args(["init", "--currency", "jpy"])
+        self.assertEqual(cm.exception.code, 2)
+
     def test_max_price_cannot_exceed_the_configured_cap(self):
         from ia import cli
         config.save(dict(config.DEFAULTS, max_price_per_hour=0.5))

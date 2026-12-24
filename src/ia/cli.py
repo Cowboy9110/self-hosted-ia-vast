@@ -379,7 +379,7 @@ def build_parser():
     ap.add_argument("--version", action="version", version=f"ia {__version__}")
     sub = ap.add_subparsers(dest="cmd")
     p = sub.add_parser("init", help="first-time setup"); p.add_argument("--api-key-stdin", action="store_true")
-    p.add_argument("--max-price", type=float); p.add_argument("--currency"); p.add_argument("--lang"); p.set_defaults(fn=cmd_init)
+    p.add_argument("--max-price", type=float); p.add_argument("--currency", type=str.upper, choices=["USD", "EUR"]); p.add_argument("--lang"); p.set_defaults(fn=cmd_init)
     sub.add_parser("doctor", help="check that everything is in place").set_defaults(fn=cmd_doctor)
     sub.add_parser("profiles", help="list the profiles").set_defaults(fn=cmd_profiles)
     p = sub.add_parser("config", help="show or change a setting (price cap, idle time, port…)"); p.add_argument("key", nargs="?"); p.add_argument("value", nargs="?"); p.set_defaults(fn=cmd_config)
