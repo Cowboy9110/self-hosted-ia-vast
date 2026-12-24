@@ -104,6 +104,7 @@ def up(cfg, profile_name, *, yes=False, vast=None, remote_cls=Remote, measure=Fa
     state.stop_flag(False)
     state.busy(True)
     exclude, attempt, cur = [], 0, p
+    searched = [p["name"]]
     try:
         while True:
             if state.stop_flag():
@@ -115,9 +116,11 @@ def up(cfg, profile_name, *, yes=False, vast=None, remote_cls=Remote, measure=Fa
             info(_(f"Profile '{cur['name']}' (try {attempt}): best value under ${cap}/h, wait ≤ {cur['requirements']['max_wait_min']} min",
                    f"Profil « {cur['name']} » (essai {attempt}) : meilleur rapport qualité/prix sous {cap} $/h, attente ≤ {cur['requirements']['max_wait_min']} min"))
             choice, n = chooser.choose(vast, cur, cap, exclude)
-            if choice is None and cur.get("fallback"):
+            if choice is None and cur.get("fallback") and cur["fallback"] not in searched:
                 warn(_(f"No machine for '{cur['name']}': trying '{cur['fallback']}'.", f"Aucune machine pour « {cur['name']} » : essai de « {cur['fallback']} »."))
                 cur = profiles.get(cur["fallback"])
+                searched.append(cur["name"])
+                attempt -= 1   # nothing was rented: the fallback keeps its two machines
                 continue
             if choice is None:
                 raise IaError(_("No machine matches under your price cap right now. Try again in a few minutes, or raise `max_price_per_hour`.",

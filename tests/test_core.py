@@ -603,6 +603,20 @@ class Engines(UpBase):
         self.assertGreaterEqual(u["requirements"]["disk_gb"], int(2 * u["size_gb"]) + 10)   # file + Ollama copy
         self.assertEqual(u["requirements"]["gpu_ram_gb"], 38)
 
+    def test_switching_to_the_fallback_does_not_use_up_a_machine(self):
+        v = FakeVast()
+        real = chooser.choose
+
+        def choose(vast, p, cap, exclude=()):
+            if p["name"] == "uncensored-xl":
+                return None, 0
+            return real(vast, profiles.get("code"), cap, exclude)
+        FakeRemote.probe = helpers.GOOD_PROBE.replace("vram_used_mib=3", "vram_used_mib=22000")
+        with mock.patch.object(chooser, "choose", choose), self.assertRaises(IaError):
+            self.up(v, "uncensored-xl")
+        self.assertEqual(len(v.created), 2)
+        self.assertEqual(v.live, [])
+
     def test_engine_override_rules(self):
         q = profiles.get("uncensored-code", "llama.cpp")
         self.assertEqual(q["engine"], "llama.cpp")
