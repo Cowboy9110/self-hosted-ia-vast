@@ -58,6 +58,8 @@ def cmd_init(a):
                             "Vast.ai a refusé la clé (ou est injoignable). Vérifie-la et relance `ia init`."))
     ok(_(f"Connected to Vast.ai. Credit: ${float(who.get('credit', 0)):.2f}", f"Connecté à Vast.ai. Crédit : {float(who.get('credit', 0)):.2f} $"))
     # 2. budget
+    if a.currency:   # before the question, which names the currency
+        cfg["currency"] = a.currency.upper()
     if a.max_price is not None:
         cfg["max_price_per_hour"] = a.max_price
     elif sys.stdin.isatty():
@@ -68,8 +70,6 @@ def cmd_init(a):
                 cfg["max_price_per_hour"] = float(v.replace(",", "."))
             except ValueError:
                 raise IaError(_("Not a number.", "Ce n'est pas un nombre."))
-    if a.currency:
-        cfg["currency"] = a.currency.upper()
     if a.lang:
         cfg["language"] = a.lang
     config.save(cfg)
